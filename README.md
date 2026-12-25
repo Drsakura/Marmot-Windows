@@ -1,4 +1,4 @@
-# marmot-Windows · 土拨鼠
+# Marmot-Windows · 土拨鼠
 
 **Tuboshu** 是适配 [tsubasa-x](https://github.com/Drsakura/tsubasa-x) 的 Windows 桌面客户端。粘贴设备链接，选中节点，按 **Enter** 即可连接或切换。支持节点分组、TUN 分流和本地用量统计。
 
@@ -8,9 +8,9 @@
 
 | Windows 10 / 11 x64 | 使用方式 |
 | --- | --- |
-| [安装版 EXE](https://github.com/Drsakura/marmot-Windows/releases/download/v0.2.2/Tuboshu-0.2.2-setup-x64.exe) | 安装后从开始菜单打开 Tuboshu |
-| [便携版 ZIP](https://github.com/Drsakura/marmot-Windows/releases/download/v0.2.2/Tuboshu-0.2.2-win-x64.zip) | 完整解压后运行 Tuboshu.exe |
-| [SHA-256 校验文件](https://github.com/Drsakura/marmot-Windows/releases/download/v0.2.2/Tuboshu-0.2.2-SHA256SUMS.txt) | 可用 PowerShell 的 `Get-FileHash` 核对下载文件 |
+| [安装版 EXE](https://github.com/Drsakura/Marmot-Windows/releases/download/v0.2.2/Tuboshu-0.2.2-setup-x64.exe) | 安装后从开始菜单打开 Tuboshu |
+| [便携版 ZIP](https://github.com/Drsakura/Marmot-Windows/releases/download/v0.2.2/Tuboshu-0.2.2-win-x64.zip) | 完整解压后运行 Tuboshu.exe |
+| [SHA-256 校验文件](https://github.com/Drsakura/Marmot-Windows/releases/download/v0.2.2/Tuboshu-0.2.2-SHA256SUMS.txt) | 可用 PowerShell 的 `Get-FileHash` 核对下载文件 |
 
 ![连接页，展示节点分组、连接开关和链路详情](docs/connection.png)
 
