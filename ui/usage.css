@@ -1,0 +1,66 @@
+#usage{--accent:light-dark(#087aee,#69b9ff);--dim:light-dark(#a9b5c3,#748291);--edge:light-dark(#e4e8ec,#3a4045);height:100%;display:flex;flex-direction:column;max-width:1220px;margin:auto;padding:0 clamp(18px,3vw,40px);font-variant-numeric:tabular-nums;overflow:auto}
+.usageTop,.overview,.rankTop,.distribution,.shares>div,#directions,.period,.rankRow{display:flex;align-items:center}
+.usageTop{flex:none;gap:8px;height:60px}
+.usageTop>b{font-weight:500;font-size:14px}
+.period{gap:2px;padding:3px;background:var(--shell);border-radius:6px;margin-right:12px}
+.period button{padding:4px 20px;color:var(--mut)}
+.period [aria-pressed=true],.period [aria-pressed=true]:hover:not(:disabled){background:var(--accent);color:light-dark(white,#10243b)}
+#prevDate,#nextDate{font:22px/20px 'Segoe UI';color:var(--mut);padding:4px 8px}
+#goToday{padding:4px 9px;font-size:12px}
+.overview{flex:none;border:1px solid var(--edge);padding:18px 3%;border-radius:9px;background:linear-gradient(105deg,light-dark(#f0f7ff,#202f40),var(--paper) 64%);min-height:142px}
+.totalBlock{flex:1;padding-right:14px}
+.overview small{font-size:13px}
+#sumBytes{font-size:clamp(28px,3.7vw,40px);line-height:1.22;margin:5px 0 8px;font-weight:650;letter-spacing:-.03em}
+#directions{gap:20px;font-size:14px;color:var(--mut)}
+#sumDown{color:var(--blue)}
+.distribution{width:54%;gap:clamp(16px,2.8vw,34px);padding-left:4%;border-left:1px solid var(--edge)}
+#ring{flex:none;width:104px;aspect-ratio:1;display:grid;place-items:center;position:relative;border-radius:50%;background:conic-gradient(var(--accent) var(--angle),var(--dim) 0)}
+#ring.noSamples{background:var(--edge)}
+#ring:before{content:"";position:absolute;inset:10px;border-radius:50%;background:var(--paper)}
+#ring b{z-index:1;font-size:21px;text-align:center;font-weight:600}
+#ring b:after{display:block;content:"代理";font-size:11px;color:var(--mut);font-weight:400}
+.shares{flex:1}
+.shares>div{gap:8px;white-space:nowrap;margin-top:12px}
+.shares i{width:9px;height:9px;border-radius:50%;background:var(--accent)}
+.shares>div:last-child i{background:var(--dim)}
+.shares strong{font-weight:600;margin-left:auto}
+.shares span{width:50px;text-align:right;color:var(--mut)}
+.trend{padding:17px 2px 0;flex:none}
+.trend b{font-size:14px;font-weight:600}
+#bars{display:flex;margin:12px 0 1px;height:clamp(84px,16vh,170px);background:repeating-linear-gradient(to top,var(--edge) 0 1px,transparent 1px 33.33%);background-size:100% calc(100% - 23px);background-repeat:no-repeat}
+.barColumn{flex:1;display:flex;flex-direction:column;justify-content:end;align-items:center;min-width:0;position:relative;margin-bottom:23px}
+.barColumn i{width:60%;max-width:70px;background:var(--accent);border-radius:4px 4px 0 0}
+.barColumn:hover{background:color-mix(in srgb,var(--accent) 8%,transparent)}
+.barColumn small{position:absolute;top:calc(100% + 4px);white-space:nowrap;font-size:11px}
+.barColumn:first-child small{left:0}
+.barColumn:last-child small{right:0}
+.rankTop{height:49px;margin-top:8px;gap:5px;flex:none;border-bottom:1px solid var(--edge)}
+#rankTabs button{padding:0 clamp(8px,1.3vw,17px)}
+#rankTabs .active{color:var(--blue);font-weight:600}
+#rankSearch{width:clamp(160px,23vw,280px);margin:0 0 0 auto;padding:6px 11px;font-size:12px}
+#rankNote{font-size:12px;padding:10px 2px;color:var(--mut)}
+#rankList{overflow:auto;flex:1;min-height:100px;scrollbar-width:thin;overflow-anchor:none}
+.rankRow{gap:18px;border-bottom:1px solid var(--edge);min-height:52px;padding:6px 8px 6px 2px}
+.rankName{min-width:0;flex:1}
+.rankName span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;user-select:text;font-weight:500}
+.track{height:3px;margin-top:6px;background:var(--shell);border-radius:2px}
+.track i{display:block;height:100%;background:var(--accent);border-radius:2px}
+.rankRow strong{font-weight:600;text-align:right;width:93px}
+.rankRow small{width:53px;text-align:right}
+.rankRow button{font-size:12px;color:var(--blue)}
+.via{color:var(--mut);background:var(--shell);border-radius:4px;padding:2px 8px;font-size:12px}
+.via.proxy{color:var(--blue);background:var(--sel)}
+.nodeAmounts{color:var(--mut);white-space:pre;font-size:12px}
+.check{display:flex;gap:8px;align-items:center}
+.check input{width:16px;height:16px;margin:0;accent-color:var(--blue)}
+@media(max-width:840px){
+ .distribution{padding-left:3%;gap:13px;width:55%}
+ #ring{width:84px}
+ #ring:before{inset:8px}
+ .overview{padding:14px 16px;min-height:123px}
+ .shares>div{gap:6px}
+ .rankRow{gap:10px}
+ .period button{padding:4px 15px}
+ .usageTop{height:53px;gap:4px}
+ #directions{gap:10px;font-size:13px}
+}

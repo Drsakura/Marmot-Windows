@@ -1,0 +1,16 @@
+.tools/
+official/
+target/
+src-tauri/gen/
+dist/
+*.log
+*.local.toml
+*.dpapi
+*.dpapi.*
+session.toml
+yamabiko.toml
+core.sock
+node_modules/
+/tbsx-建议稿/
+/Tsubasa-X-时钟诊断与排障开发任务书.md
+/进度整理.md

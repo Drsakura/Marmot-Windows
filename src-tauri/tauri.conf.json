@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Tuboshu",
+  "version": "0.2.2",
+  "identifier": "com.iswayne.tuboshu",
+  "build": { "frontendDist": "../ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {"title":"Tuboshu","create":false,"width":1000,"height":714,"minWidth":720,"minHeight":650,"center":true,"dragDropEnabled":false}
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost; img-src 'self' asset: data:; object-src 'none'; base-uri 'none'; frame-src 'none'"
+    }
+  },
+  "bundle":{"active":false,"icon":["icons/icon.ico","icons/icon.png"]}
+}

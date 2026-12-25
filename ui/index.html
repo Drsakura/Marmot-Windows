@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tuboshu</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="usage.css">
+</head><body>
+<header>
+  <nav id="pages">
+    <button class="active"><svg viewBox="0 0 20 20"><path d="M2 6h15l-4-4M18 14H3l4 4"/></svg>连接</button>
+    <button><svg viewBox="0 0 20 20"><path d="M3 3v14h14M7 13V9m4 4V4m4 9V7"/></svg>用量</button>
+    <button aria-label="设置" title="设置"><svg viewBox="0 0 20 20"><path d="M8 2h4l.6 2.1 1.5.9 2.1-.4 2 3.4-1.6 1.6v1l1.6 1.5-2 3.4-2.1-.5-1.5.9L12 18H8l-.6-2.1-1.5-.9-2.1.5-2-3.4 1.6-1.5v-1L1.8 8l2-3.4 2.1.4 1.5-.9z"/><circle cx="10" cy="10" r="2.7"/></svg></button>
+  </nav>
+  <small class="push">Yamabiko 310.34</small>
+</header>
+<main>
+<section id="connection">
+  <article id="profiles">
+    <div class="bar"><div id="groups"></div><button id="addGroup" title="新建分组">＋</button><button id="import" class="push outline" title="粘贴分享链接 Ctrl + V">导入节点</button></div>
+    <div class="row head"><span>节点名称</span><span>地址</span><span>分组</span><span>入口端口</span><span>并发</span><span>RTT</span></div>
+    <div id="rows"></div>
+  </article>
+  <div id="split" role="separator" tabindex="0" aria-label="调整日志区域高度" aria-orientation="horizontal" title="上下拖动，双击复位"></div>
+  <article id="bottom">
+    <nav><button id="logs" class="active">连接日志</button><button id="details">链路详情</button><button class="push" id="clear">清空</button></nav>
+    <div id="output"></div>
+  </article>
+  <aside>
+    <b id="current">未连接</b>
+    <small id="info">请选择一个节点</small>
+    <div class="pair powerRow">
+      <span id="status" role="status">未连接</span>
+      <button id="power" role="switch" aria-label="连接" aria-checked="false" aria-describedby="status" title="启动" disabled><span></span></button>
+    </div>
+    <div class="line">分流模式</div>
+    <div class="switch"><button id="rules">规则</button><button id="global">全局</button></div>
+    <select aria-label="分流规则" id="policy"><option value="strict">仅白名单直连</option><option value="smart">官方智能分流</option></select>
+    <small id="modeInfo"></small>
+    <div class="pair line"><b>TUN 模式</b><span id="tun">未启动</span></div>
+    <div class="pair"><small>网卡地址</small><span id="address">—</span></div>
+    <div class="pair"><small>活跃链路</small><span id="paths">—</span></div>
+    <div class="pair"><small>丢包率</small><span id="loss">—</span></div>
+    <div class="pair lower"><small>下载测试</small><b id="speed">—</b></div>
+    <button class="outline" id="test" disabled title="从 speed.cloudflare.com 下载 10 MB，测试当前网络">10M 测速</button>
+  </aside>
+</section>
+<section id="usage" hidden>
+  <div class="usageTop">
+    <div class="period" role="group" aria-label="统计周期">
+      <button data-span="day" aria-pressed="true">日</button><button data-span="week">周</button><button data-span="month">月</button>
+    </div>
+    <button id="prevDate" aria-label="上一期">‹</button><b id="periodLabel"></b><button id="nextDate" aria-label="下一期">›</button>
+    <button class="outline" id="goToday">今天</button>
+    <small id="sampleState" class="push"></small>
+  </div>
+  <div class="overview">
+    <div class="totalBlock">
+      <small id="sumLabel">今日隧道流量</small>
+      <div id="sumBytes"></div>
+      <div id="directions"><span id="sumDown"></span><span id="sumUp"></span></div>
+    </div>
+    <div class="distribution">
+      <div id="ring"><b></b></div>
+      <div class="shares">
+        <small>流量分布 · 采样</small>
+        <div><i></i>代理<strong id="proxyBytes"></strong><span id="proxyPct"></span></div>
+        <div><i></i>直连<strong id="directBytes"></strong><span id="directPct"></span></div>
+      </div>
+    </div>
+  </div>
+  <div class="trend">
+    <div class="pair"><b id="trendTitle">时段分布</b><small id="barHint"></small></div>
+    <div id="bars"></div>
+  </div>
+  <div class="rankTop">
+    <nav id="rankTabs"><button class="active" data-kind="hosts">域名排行</button><button data-kind="apps">应用排行</button><button data-kind="nodes">节点用量</button><button data-kind="suggest">直连候选</button><button data-kind="saved">直连节省</button></nav>
+    <input class="push" id="rankSearch" type="search" placeholder="搜索域名或 IP" aria-label="筛选排行" autocomplete="off" spellcheck="false">
+  </div>
+  <div id="rankNote"></div>
+  <div id="rankList"></div>
+</section>
+<section class="page" id="settings" hidden>
+  <h2>设置</h2>
+  <h3>直连白名单</h3>
+  <p>仅在「仅白名单直连」下生效。每行一个域名，包含其子域名。加等号表示精确匹配，如 =www.example.cn。未填写时不额外设置直连规则。</p>
+  <textarea spellcheck="false" id="direct" placeholder="example.cn"></textarea>
+  <button class="outline" id="saveRules">保存白名单</button>
+  <h3>局域网</h3>
+  <label class="check"><input type="checkbox" id="lanCheck">局域网设备发现</label>
+  <p>连接期间，尝试让 LocalSend、mDNS 和 SSDP 通过当前以太网或 Wi-Fi 发现附近设备。仅添加临时 IPv4 组播路由，不修改防火墙。变更下次连接生效。</p>
+  <h3>用量与隐私</h3>
+  <label class="check"><input type="checkbox" id="recordCheck">统计域名与应用流量</label>
+  <p>明细按连接采样，可能遗漏短连接和部分直连。域名、IP 和应用名仅在本机加密保存 32 天。关闭后下次连接仅统计隧道总量和节点用量。</p>
+  <button class="outline" id="clearHistory">清空用量记录</button>
+  <h3>连接与隐私</h3>
+  <p>仅支持 TUN。首次启动连接时请求管理员权限，退出应用后释放。切换节点会重启核心，期间系统可能恢复直连。本版不含断网保护。</p>
+  <p>节点库由 Windows DPAPI 加密，保存在当前用户的本地应用数据目录。10M 测速会向 speed.cloudflare.com 发起下载。</p>
+  <h3>关于</h3>
+  <p>Tuboshu 0.2.2 · Windows x64 · Wire v2<br>Yamabiko / Tsubasa · PolyForm Noncommercial 1.0.0<br>Required Notice: Copyright 2026 AFK-in-RL (https://github.com/AFK-in-RL)</p>
+</section>
+</main>
+<footer><span id="foot">未连接</span><small id="footHint">单击选中 · Enter 连接</small><span class="push" id="up">↑ 0 B/s</span><span id="down">↓ 0 B/s</span></footer>
+<div id="menu" hidden></div>
+<dialog id="modal"><form>
+  <h3 id="title"></h3><label id="field"><span id="caption"></span><input id="value" maxlength="64" autocomplete="off"></label>
+  <label id="paste"><span id="hint"></span><textarea id="links" spellcheck="false" placeholder="tsubasa://…"></textarea></label>
+  <p id="error" role="alert"></p><div class="bar"><button type="button" class="push outline" id="cancel">取消</button><button class="primary" id="ok">确定</button></div>
+</form></dialog>
+<div id="notice" role="status" hidden></div>
+<script type="module" src="app.js"></script>
+</body></html>
