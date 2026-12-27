@@ -91,6 +91,18 @@ impl Key {
     }
 }
 fn sockets() -> Option<Vec<Key>> {
+    socket_rows(5)
+}
+pub fn listener_owned(port: u16, pid: u32) -> bool {
+    socket_rows(2).is_some_and(|rows| {
+        rows.iter().any(|k| {
+            k.pid == pid
+                && k.local.to_ne_bytes() == [127, 0, 0, 1]
+                && u16::from_be(k.port as u16) == port
+        })
+    })
+}
+fn socket_rows(state: u32) -> Option<Vec<Key>> {
     let mut bytes = 65536u32;
     for _ in 0..3 {
         if bytes > 8_000_000 {
@@ -122,7 +134,7 @@ fn sockets() -> Option<Vec<Key>> {
         };
         return Some(
             rows.iter()
-                .filter(|r| r.dwState == 5)
+                .filter(|r| r.dwState == state)
                 .map(|r| Key {
                     pid: r.dwOwningPid,
                     local: r.dwLocalAddr,
@@ -163,7 +175,38 @@ impl Meter {
             return Value::Null;
         };
         for f in flows {
-            let Ok(addr) = f["addr"].as_str().unwrap_or("").parse::<SocketAddr>() else {
+            let raw = f["addr"].as_str().unwrap_or("");
+            let Ok(addr) = raw.parse::<SocketAddr>() else {
+                // The SOCKS ingress preserves host:port rather than an IP.
+                if let Some((name, port)) = raw.rsplit_once(':') {
+                    let id = f["id"].as_str().unwrap_or("");
+                    if f["counted"] == true
+                        && !id.is_empty()
+                        && id.len() <= 24
+                        && id.bytes().all(|b| b.is_ascii_digit())
+                        && port.parse::<u16>().is_ok()
+                        && name.len() <= 253
+                        && name
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b".-_".contains(&b))
+                    {
+                        let app = f["app"]
+                            .as_str()
+                            .unwrap_or("")
+                            .rsplit(['/', '\\'])
+                            .next()
+                            .unwrap_or("");
+                        items.push(json!([
+                            id,
+                            name.to_ascii_lowercase(),
+                            app,
+                            f["exit"].as_str().is_some_and(|x| !x.is_empty()),
+                            f["up"],
+                            f["down"],
+                            false
+                        ]));
+                    }
+                }
                 continue;
             };
             let ip = addr.ip();
@@ -256,6 +299,8 @@ fn local_socket_table() {
     use std::net::{TcpListener, TcpStream};
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
+    assert!(listener_owned(addr.port(), std::process::id()));
+    assert!(!listener_owned(addr.port(), 0));
     let client = TcpStream::connect(addr).unwrap();
     let (_other, _) = listener.accept().unwrap();
     let key = sockets()

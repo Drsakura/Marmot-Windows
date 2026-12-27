@@ -15,6 +15,9 @@ pub struct Node {
     pub obfs: String,
     #[serde(default)]
     pub group: String,
+    pub protocol: String,
+    pub transport: String,
+    pub tls: String,
 }
 
 /// Parse again at the privileged boundary. Never splice external names, filenames
@@ -115,10 +118,21 @@ pub fn parse(link: &str) -> Result<Node> {
         fec,
         obfs: obfs.into(),
         group: String::new(),
+        protocol: "Tsubasa".into(),
+        transport: "UDP".into(),
+        tls: "—".into(),
     })
 }
 
 pub fn config(link: &str, mode: &str, direct: &[String]) -> Result<String> {
+    build_config(link, mode, direct, None)
+}
+pub fn build_config(
+    link: &str,
+    mode: &str,
+    direct: &[String],
+    proxy: Option<u16>,
+) -> Result<String> {
     let n = parse(link)?;
     let url = Url::parse(link).map_err(|_| "无效地址")?;
     let key = url.username();
@@ -127,6 +141,11 @@ pub fn config(link: &str, mode: &str, direct: &[String]) -> Result<String> {
         "smart" => ("cn", true),
         _ => return Err("未知分流模式".into()),
     };
+    let rules = direct_rules(mode, direct)?;
+    build_endpoint(n, key, mode, proxy, domestic, auto, rules)
+}
+
+pub fn direct_rules(mode: &str, direct: &[String]) -> Result<String> {
     let mut rules = vec![];
     if direct.len() > 500 {
         return Err("直连规则最多 500 条".into());
@@ -150,7 +169,17 @@ pub fn config(link: &str, mode: &str, direct: &[String]) -> Result<String> {
             rules.push(format!(r#""{kind},{domain},direct""#))
         }
     }
-    let rules = rules.join(",");
+    Ok(rules.join(","))
+}
+fn build_endpoint(
+    n: Node,
+    key: &str,
+    mode: &str,
+    proxy: Option<u16>,
+    domestic: &str,
+    auto: bool,
+    rules: String,
+) -> Result<String> {
     let Node {
         host,
         port,
@@ -160,9 +189,29 @@ pub fn config(link: &str, mode: &str, direct: &[String]) -> Result<String> {
         obfs,
         ..
     } = n;
+    let endpoint = if let Some(listen) = proxy {
+        if mode == "smart" {
+            return Err("系统代理请使用自定义分流或全局模式".into());
+        }
+        format!(
+            r#"mode = "proxy"
+password = "{key}"
+exits = ["current={host}:{port}"]
+socks-listen = "127.0.0.1:{listen}""#
+        )
+    } else {
+        format!(
+            r#"nodes = ["tsubasa://{key}@{host}:{port}?transport=udp&obfs={obfs}#current"]
+active = "current""#
+        )
+    };
+    let prefix = if proxy.is_some() && obfs == "tls" {
+        "prefix = \"tls\""
+    } else {
+        ""
+    };
     Ok(format!(
-        r#"nodes = ["tsubasa://{key}@{host}:{port}?transport=udp&obfs={obfs}#current"]
-active = "current"
+        r#"{endpoint}
 tun-addr = "{ip}"
 paths = {paths}
 control = "unix:core.sock"
@@ -171,6 +220,7 @@ transport = "udp"
 enabled = {fec}
 [obfs]
 enabled = {}
+{prefix}
 [streams]
 tcp = true
 udp = false

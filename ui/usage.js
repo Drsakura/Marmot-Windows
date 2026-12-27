@@ -47,7 +47,7 @@ export function setupUsage({store,node,running,confirm,save,panel,notify}){
   function suggest(host){
     if(!validHost(host)||covered(db.direct,host))return
     if($('direct').value!==db.direct.join('\n')){notify('请先保存设置中的白名单修改');return}
-    confirm('仅将 '+host+' 加入精确直连白名单？在「仅白名单直连」下，下次连接生效。',()=>{
+    confirm('仅将 '+host+' 加入精确直连白名单？在「自定义分流」下重连生效，优先匹配自定义规则。',()=>{
       if(db.direct.length>=500)throw '白名单最多 500 条'
       if(!covered(db.direct,host))db.direct.push('='+host)
       $('direct').value=db.direct.join('\n')

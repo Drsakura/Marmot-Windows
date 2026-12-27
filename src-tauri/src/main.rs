@@ -1,8 +1,18 @@
 #![windows_subsystem = "windows"]
+mod bridge;
 mod core;
+mod diagnostic;
 mod lan;
+mod policy;
 mod profile;
+mod protocol;
+mod routes;
+mod singbox;
+mod subscription;
+mod system_proxy;
 mod traffic;
+mod tray;
+mod tun;
 mod windows;
 use serde_json::{json, Value};
 use std::{
@@ -15,8 +25,73 @@ use tauri::{Manager, State};
 type Result<T> = std::result::Result<T, String>;
 #[derive(Default)]
 struct Runtime {
-    pipe: Mutex<Option<File>>,
+    pipe: Mutex<Option<(File, bool)>>,
+    trace: Mutex<diagnostic::Trace>,
     vault: Mutex<()>,
+}
+
+fn window_title(admin: Option<bool>, helper: Option<bool>, proxy: bool, status: &str) -> String {
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => "X64",
+        "x86" => "X86",
+        "aarch64" => "ARM64",
+        other => other,
+    };
+    let privilege = match (admin, helper) {
+        (Some(true), _) => "以管理员身份运行",
+        (Some(false), Some(true)) => "普通权限（助手已提权）",
+        (Some(false), _) => "普通权限",
+        (None, _) => "权限未知",
+    };
+    let mode = if proxy { "系统代理" } else { "TUN" };
+    format!(
+        "Tuboshu - V{} - {arch} - {privilege} - {mode} {status}",
+        env!("CARGO_PKG_VERSION")
+    )
+}
+
+#[tauri::command]
+fn sync_title(
+    window: tauri::WebviewWindow,
+    proxy: bool,
+    status: &str,
+    helper_elevated: Option<bool>,
+) -> Result<()> {
+    if !matches!(
+        status,
+        "未连接"
+            | "代理就绪"
+            | "TUN 就绪"
+            | "启动中"
+            | "处理中"
+            | "握手中"
+            | "已连接"
+            | "重连中"
+            | "状态未知"
+            | "代理已变更"
+    ) {
+        return Err("未知连接状态".into());
+    }
+    window
+        .set_title(&window_title(
+            windows::elevated(),
+            helper_elevated,
+            proxy,
+            status,
+        ))
+        .map_err(|e| e.to_string())
+}
+
+#[test]
+fn title_separates_gui_and_helper_privileges() {
+    assert!(windows::elevated().is_some());
+    let idle = window_title(Some(false), None, false, "未连接");
+    assert!(idle.contains(env!("CARGO_PKG_VERSION")) && idle.ends_with("普通权限 - TUN 未连接"));
+    let active = window_title(Some(false), Some(true), false, "已连接");
+    assert!(active.contains("助手已提权") && !active.contains("以管理员身份运行"));
+    assert!(window_title(Some(true), Some(true), true, "状态未知")
+        .ends_with("以管理员身份运行 - 系统代理 状态未知"));
+    assert!(window_title(None, None, false, "握手中").contains("权限未知"));
 }
 
 fn vault(app: &tauri::AppHandle) -> Result<PathBuf> {
@@ -57,28 +132,63 @@ fn parse_links(text: String) -> Result<Vec<profile::Node>> {
     links
         .iter()
         .enumerate()
-        .map(|(i, s)| profile::parse(s).map_err(|e| format!("第 {} 行：{e}", i + 1)))
+        .map(|(i, s)| singbox::node(s).map_err(|e| format!("第 {} 行：{e}", i + 1)))
         .collect()
 }
 
 fn call(state: &Runtime, r: core::Request) -> Result<Value> {
     let mut pipe = state.pipe.lock().map_err(|_| "控制通道已锁定")?;
+    let start = std::time::Instant::now();
+    let result = exchange(&mut pipe, &r);
+    if let Ok(mut t) = state.trace.lock() {
+        t.record(&r, &result, start.elapsed());
+    }
+    result
+}
+fn exchange(pipe: &mut Option<(File, bool)>, r: &core::Request) -> Result<Value> {
+    if matches!(r, core::Request::Restore) && !pipe.as_ref().is_some_and(|(_, p)| *p) {
+        return Ok(json!({"restored":system_proxy::recover()?}));
+    }
+    if let core::Request::Start { proxy, .. } = r {
+        if pipe.as_ref().is_some_and(|(_, p)| p != proxy) {
+            exchange(
+                pipe,
+                &core::Request::Stop {
+                    cause: core::StopCause::Switch,
+                },
+            )?;
+            pipe.take();
+        }
+    }
     if pipe.is_none() {
         if let core::Request::Start {
             ref link,
             ref mode,
             ref direct,
+            proxy,
+            ai,
+            rules,
             ..
         } = r
         {
-            profile::config(link, mode, direct)?;
-            *pipe = Some(windows::elevate()?);
+            policy::compile(rules)?;
+            if *ai
+                || singbox::supports(link) && !proxy
+                || mode == "strict" && rules.iter().any(|r| r.enabled)
+            {
+                tun::validate(link, mode, direct, *ai, *proxy)?;
+            } else if singbox::supports(link) {
+                singbox::config(link, mode, direct, 1080)?;
+            } else {
+                profile::config(link, mode, direct)?;
+            }
+            *pipe = Some((windows::launch(*proxy)?, *proxy));
         } else {
             return Ok(json!({"running":false}));
         }
     }
-    let f = pipe.as_mut().unwrap();
-    let result: Result<Result<Value>> = windows::send(f, &r).and_then(|_| windows::recv(f));
+    let f = &mut pipe.as_mut().unwrap().0;
+    let result: Result<Result<Value>> = windows::send(f, r).and_then(|_| windows::recv(f));
     if result.is_err() {
         *pipe = None
     }
@@ -93,17 +203,22 @@ async fn engine(app: tauri::AppHandle, request: core::Request) -> Result<Value> 
 #[tauri::command]
 async fn speed_test(app: tauri::AppHandle) -> Result<f64> {
     tauri::async_runtime::spawn_blocking(move || {
-        if call(&app.state::<Runtime>(), core::Request::Status)?["secure"] != true {
+        let s = call(&app.state::<Runtime>(), core::Request::Ready)?;
+        if s["secure"] != true {
             return Err("请先连接节点".into());
         }
         let path = PathBuf::from(std::env::var_os("SystemRoot").ok_or("未找到系统目录")?)
             .join("System32/curl.exe");
-        let output = std::process::Command::new(path)
+        let mut cmd = std::process::Command::new(path);
+        cmd.creation_flags(0x08000000).arg("-q");
+        if let Some(addr) = s["proxyAddress"].as_str() {
+            cmd.args(["--noproxy", "", "--proxy", addr]);
+        } else {
+            cmd.args(["--noproxy", "*"]);
+        }
+        let output = cmd
             .creation_flags(0x08000000)
             .args([
-                "-q",
-                "--noproxy",
-                "*",
                 "-4",
                 "--max-time",
                 "30",
@@ -175,7 +290,10 @@ fn try_caches(
             }
         }
     }
-    Err(format!("无法初始化 WebView2。节点库未改动。\n\n{}", errors.join("\n\n")))
+    Err(format!(
+        "无法初始化 WebView2。节点库未改动。\n\n{}",
+        errors.join("\n\n")
+    ))
 }
 
 fn open_window(app: &tauri::App) -> Result<()> {
@@ -218,7 +336,12 @@ fn open_window(app: &tauri::App) -> Result<()> {
     }
     try_caches(dirs, |dir| {
         tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])
-            .and_then(|b| b.data_directory(dir.to_path_buf()).build())
+            .and_then(|b| {
+                b.title(window_title(windows::elevated(), None, false, "未连接"))
+                    .additional_browser_args("--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows")
+                    .data_directory(dir.to_path_buf())
+                    .build()
+            })
             .map(|_| ())
             .map_err(|e| e.to_string())
     })
@@ -252,24 +375,43 @@ fn cache_recovery_does_not_overwrite_data() {
 }
 fn main() {
     let args: Vec<_> = std::env::args().collect();
-    if args.get(1).map(String::as_str) == Some("--helper") {
+    if matches!(
+        args.get(1).map(String::as_str),
+        Some("--helper" | "--proxy-helper")
+    ) {
         if let Some(pid) = args.get(2).and_then(|s| s.parse().ok()) {
-            let _ = core::helper(pid);
+            let _ = core::helper(pid, args[1] == "--proxy-helper");
         }
         return;
     }
     let app = tauri::Builder::default()
         .manage(Runtime::default())
+        .on_window_event(tray::window_event)
         .setup(|app| {
             if let Err(e) = open_window(app) {
                 startup_error(&e)
             }
+            if let Err(e) = tray::install(app.handle()) {
+                eprintln!("托盘初始化失败: {e}");
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            sync_title,
+            tray::register_tray,
+            tray::sync_tray,
+            tray::show_main,
+            tray::request_exit,
+            tray::finish_exit,
             load_profiles,
             save_profiles,
+            diagnostic::export_diagnostics,
             parse_links,
+            policy::test_rule,
+            policy::normalize_rule,
+            subscription::fetch_subscription,
+            singbox::check_core,
+            singbox::tcp_delay,
             engine,
             speed_test
         ])
@@ -278,7 +420,12 @@ fn main() {
     app.run(|app, event| {
         if matches!(event, tauri::RunEvent::Exit) {
             let state = app.state::<Runtime>();
-            let _ = call(&state, core::Request::Stop);
+            let _ = call(
+                &state,
+                core::Request::Stop {
+                    cause: core::StopCause::Exit,
+                },
+            );
             if let Ok(mut pipe) = state.pipe.lock() {
                 pipe.take();
             };

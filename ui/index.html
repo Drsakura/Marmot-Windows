@@ -1,26 +1,38 @@
 <!doctype html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Tuboshu</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="usage.css">
+<title>Tuboshu</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="usage.css"><link rel="stylesheet" href="rules.css">
 </head><body>
 <header>
+  <button id="add" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 20 20"><path d="M10 3v14M3 10h14"/></svg>添加<svg viewBox="0 0 20 20"><path d="m5 8 5 5 5-5"/></svg></button>
   <nav id="pages">
     <button class="active"><svg viewBox="0 0 20 20"><path d="M2 6h15l-4-4M18 14H3l4 4"/></svg>连接</button>
     <button><svg viewBox="0 0 20 20"><path d="M3 3v14h14M7 13V9m4 4V4m4 9V7"/></svg>用量</button>
+    <button><svg viewBox="0 0 20 20"><path d="M3 4h4m4 0h6M3 10h8m4 0h2M3 16h2m4 0h8"/><circle cx="9" cy="4" r="2"/><circle cx="13" cy="10" r="2"/><circle cx="7" cy="16" r="2"/></svg>配置</button>
     <button aria-label="设置" title="设置"><svg viewBox="0 0 20 20"><path d="M8 2h4l.6 2.1 1.5.9 2.1-.4 2 3.4-1.6 1.6v1l1.6 1.5-2 3.4-2.1-.5-1.5.9L12 18H8l-.6-2.1-1.5-.9-2.1.5-2-3.4 1.6-1.5v-1L1.8 8l2-3.4 2.1.4 1.5-.9z"/><circle cx="10" cy="10" r="2.7"/></svg></button>
   </nav>
-  <small class="push">Yamabiko 310.34</small>
+  <small id="engineLabel" class="push">Yamabiko 310.34</small>
 </header>
 <main>
 <section id="connection">
   <article id="profiles">
-    <div class="bar"><div id="groups"></div><button id="addGroup" title="新建分组">＋</button><button id="import" class="push outline" title="粘贴分享链接 Ctrl + V">导入节点</button></div>
-    <div class="row head"><span>节点名称</span><span>地址</span><span>分组</span><span>入口端口</span><span>并发</span><span>RTT</span></div>
-    <div id="rows"></div>
+    <div class="bar" id="groupBar">
+      <div id="groups" aria-label="按分组筛选"></div>
+      <button id="addGroup" title="新建普通分组或订阅分组" aria-label="新建分组">＋</button>
+      <button id="manageGroups" title="查看、排序和管理分组" class="push">分组管理</button>
+      <button id="subscribe" title="添加或更新订阅分组">添加订阅</button>
+    </div>
+    <div id="nodeTable">
+      <div class="row head"><span>节点名称</span><span>协议</span><span>地址</span><span>端口</span><span>传输</span><span>TLS</span><span>分组</span><span>并发</span><span title="土拨鼠显示链路 RTT，其他协议显示手动测试的 TCP 建连时间">延迟</span><span title="最近一次 10 MB 下载测试">速度</span></div>
+      <div id="rows"></div>
+    </div>
   </article>
   <div id="split" role="separator" tabindex="0" aria-label="调整日志区域高度" aria-orientation="horizontal" title="上下拖动，双击复位"></div>
   <article id="bottom">
-    <nav><button id="logs" class="active">连接日志</button><button id="details">链路详情</button><button class="push" id="clear">清空</button></nav>
+    <nav><button id="logs" class="active">连接日志</button><button id="details">链路详情</button>
+      <select class="push" id="logFilter" aria-label="筛选日志"><option value="">全部</option><option value="system">系统</option><option value="proxy">proxy</option><option value="direct">direct</option></select>
+      <button id="pause" aria-pressed="false" title="暂停滚动，后台继续记录">暂停</button>
+      <button id="export" title="导出到下载目录，不包含目标地址、节点和密钥">导出诊断</button><button id="clear">清空</button></nav>
     <div id="output"></div>
   </article>
   <aside>
@@ -30,12 +42,15 @@
       <span id="status" role="status">未连接</span>
       <button id="power" role="switch" aria-label="连接" aria-checked="false" aria-describedby="status" title="启动" disabled><span></span></button>
     </div>
-    <div class="line">分流模式</div>
+    <div class="inbound line"><div class="switch" role="group" aria-label="接入模式"><button id="asTun">TUN</button><button id="asProxy">系统代理</button></div>
+      <button id="tunHelp" aria-label="什么是 TUN 模式" aria-describedby="tunTip">?</button>
+      <div id="tunTip" role="tooltip">TUN 通过虚拟网卡接管流量，让不支持系统代理的应用和 UDP 流量也能按规则分流。需要管理员权限，可能影响局域网发现。支持 Tsubasa、HY2、VLESS 等，实际可用的传输取决于节点。</div>
+    </div>
     <div class="switch"><button id="rules">规则</button><button id="global">全局</button></div>
-    <select aria-label="分流规则" id="policy"><option value="strict">仅白名单直连</option><option value="smart">官方智能分流</option></select>
+    <select aria-label="分流规则" id="policy"><option value="strict">自定义分流</option><option value="smart">官方智能分流</option></select>
     <small id="modeInfo"></small>
-    <div class="pair line"><b>TUN 模式</b><span id="tun">未启动</span></div>
-    <div class="pair"><small>网卡地址</small><span id="address">—</span></div>
+    <div class="pair line"><b id="inboundLabel">TUN 模式</b><span id="tun">未启动</span></div>
+    <div class="pair"><small id="addrLabel">网卡地址</small><span id="address">—</span></div>
     <div class="pair"><small>活跃链路</small><span id="paths">—</span></div>
     <div class="pair"><small>丢包率</small><span id="loss">—</span></div>
     <div class="pair lower"><small>下载测试</small><b id="speed">—</b></div>
@@ -77,32 +92,97 @@
   <div id="rankNote"></div>
   <div id="rankList"></div>
 </section>
-<section class="page" id="settings" hidden>
-  <h2>设置</h2>
-  <h3>直连白名单</h3>
-  <p>仅在「仅白名单直连」下生效。每行一个域名，包含其子域名。加等号表示精确匹配，如 =www.example.cn。未填写时不额外设置直连规则。</p>
-  <textarea spellcheck="false" id="direct" placeholder="example.cn"></textarea>
-  <button class="outline" id="saveRules">保存白名单</button>
-  <h3>局域网</h3>
-  <label class="check"><input type="checkbox" id="lanCheck">局域网设备发现</label>
-  <p>连接期间，尝试让 LocalSend、mDNS 和 SSDP 通过当前以太网或 Wi-Fi 发现附近设备。仅添加临时 IPv4 组播路由，不修改防火墙。变更下次连接生效。</p>
-  <h3>用量与隐私</h3>
-  <label class="check"><input type="checkbox" id="recordCheck">统计域名与应用流量</label>
-  <p>明细按连接采样，可能遗漏短连接和部分直连。域名、IP 和应用名仅在本机加密保存 32 天。关闭后下次连接仅统计隧道总量和节点用量。</p>
-  <button class="outline" id="clearHistory">清空用量记录</button>
-  <h3>连接与隐私</h3>
-  <p>仅支持 TUN。首次启动连接时请求管理员权限，退出应用后释放。切换节点会重启核心，期间系统可能恢复直连。本版不含断网保护。</p>
-  <p>节点库由 Windows DPAPI 加密，保存在当前用户的本地应用数据目录。10M 测速会向 speed.cloudflare.com 发起下载。</p>
-  <h3>关于</h3>
-  <p>Tuboshu 0.2.2 · Windows x64 · Wire v2<br>Yamabiko / Tsubasa · PolyForm Noncommercial 1.0.0<br>Required Notice: Copyright 2026 AFK-in-RL (https://github.com/AFK-in-RL)</p>
+<section id="config" hidden>
+  <div class="ruleWrap">
+    <div class="ruleHeading"><h2>分流规则</h2><span id="ruleMode"></span><button id="ruleEnable">切换到自定义分流</button></div>
+    <form id="ruleTest">
+      <label for="ruleTarget">规则测试</label>
+      <input id="ruleTarget" type="text" maxlength="4096" autocomplete="off" spellcheck="false" placeholder="输入域名、网址或 IP 地址，按 Enter 测试">
+      <button class="primary">测试</button>
+    </form>
+    <div id="ruleResult" aria-live="polite"></div>
+    <div class="ruleTools">
+      <strong>匹配顺序</strong><small id="ruleCount"></small>
+      <input type="search" id="ruleFilter" aria-label="筛选规则" placeholder="筛选域名、IP 或动作">
+      <button id="ruleNew" class="outline">＋ 添加规则</button>
+    </div>
+    <div class="ruleLine ruleLabels"><span>启用</span><span>匹配类型</span><span>匹配内容</span><span>动作</span><span>操作</span></div>
+    <div id="ruleList"></div>
+    <div class="ruleEnd"><span>未匹配</span><strong>代理</strong><small>从上到下，首条命中生效</small></div>
+  </div>
+</section>
+<section id="settings" hidden>
+  <div class="settingsRail">
+    <h2>设置</h2>
+    <nav id="settingNav" aria-label="快速跳转"></nav>
+  </div>
+  <div id="settingScroll" tabindex="0" aria-label="设置内容">
+    <section id="privacyAI">
+      <div class="pair">
+        <h3>AI 模式</h3>
+        <button id="aiCheck" role="switch" aria-label="AI 模式" aria-checked="false" disabled><span></span></button>
+      </div>
+      <p id="aiState" role="status">已关闭</p>
+      <dl>
+        <dt>默认走代理</dt><dd>使用 TUN，暂停自定义规则、直连白名单和智能分流。未识别的新域名也走代理。</dd>
+        <dt>DNS 保护</dt><dd>接管 53 端口，使用隧道内的加密 DNS。域名节点在建连时需单独通过加密 DNS 查询服务器地址。</dd>
+        <dt>WebRTC 保护</dt><dd>拦截识别出的 UDP STUN、常见打洞端口和隧道内的公网 IPv6，可能影响语音和视频通话。</dd>
+      </dl>
+      <p>适用于加密节点和服务器地址为 IPv4 的 Tsubasa。不会修改浏览器设置。断线、切换、局域网和浏览器本地地址不在保护范围内。</p>
+    </section>
+    <section>
+      <h3>直连白名单</h3>
+      <p>每行一个域名，默认包含子域名。以等号开头表示精确匹配，如 =www.example.cn。在「自定义分流」中排在自定义规则之后。</p>
+      <textarea spellcheck="false" aria-label="直连白名单" id="direct" placeholder="example.cn"></textarea>
+      <button class="outline" id="saveRules">保存白名单</button>
+    </section>
+    <section>
+      <h3>局域网</h3>
+      <label class="check"><input type="checkbox" id="lanCheck">局域网设备发现</label>
+      <p>尝试让 LocalSend、mDNS 和 SSDP 通过以太网或 Wi-Fi 发现附近设备。只添加临时 IPv4 组播路由。下次连接生效。</p>
+    </section>
+    <section>
+      <h3>用量与隐私</h3>
+      <label class="check"><input type="checkbox" id="recordCheck">统计域名与应用流量</label>
+      <p>明细按连接采样，可能遗漏短连接和部分直连。域名、IP 和应用名仅在本机加密保存 32 天。关闭后下次连接仅统计总量和节点用量。</p>
+      <button class="outline" id="clearHistory">清空用量记录</button>
+    </section>
+    <section>
+      <h3>连接日志</h3>
+      <label class="check"><input type="checkbox" id="liveCheck">实时显示连接路径与规则</label>
+      <p>日志含应用名、目标地址及分流依据，仅在窗口内保留最近 800 条。关闭后下次连接生效。导出的诊断文件仅含状态、耗时和错误分类，保存在下载目录。</p>
+    </section>
+    <section>
+      <h3>系统代理</h3>
+      <p>仅影响遵循 Windows 代理设置的应用，启用自定义规则时由 sing-box 分流。系统代理不支持 AI 模式、智能分流或 PAC。断开时尝试恢复接管前的设置。</p>
+      <button class="outline" id="restoreProxy">恢复上次接管前的系统代理</button>
+    </section>
+    <section>
+      <h3>窗口与托盘</h3>
+      <label class="check"><input id="trayCheck" type="checkbox" checked disabled>关闭窗口时最小化到系统托盘</label>
+      <p id="trayHint">点击 × 后连接继续运行。左键点击托盘图标恢复主界面，右键选择「关闭并退出」会断开连接并退出程序。</p>
+      <button id="quitApp" class="outline">关闭并退出</button>
+    </section>
+    <section>
+      <h3>关于</h3>
+      <p>Tuboshu 0.6.2 · Windows x64 · Wire v2<br>HY2 / VLESS / VMess / SS 等 · sing-box 1.14.11 · TUN 与系统代理<br>Yamabiko / Tsubasa · PolyForm Noncommercial 1.0.0<br>Required Notice: Copyright 2026 AFK-in-RL (https://github.com/AFK-in-RL)</p>
+      <p>节点库由 Windows DPAPI 加密，保存在当前用户的本地应用数据目录。10M 测速会向 speed.cloudflare.com 发起下载。</p>
+    </section>
+  </div>
 </section>
 </main>
 <footer><span id="foot">未连接</span><small id="footHint">单击选中 · Enter 连接</small><span class="push" id="up">↑ 0 B/s</span><span id="down">↓ 0 B/s</span></footer>
-<div id="menu" hidden></div>
+<div id="menu" role="menu" hidden></div>
+<dialog id="groupManager" aria-labelledby="groupTitle">
+  <div class="groupTools"><h3 id="groupTitle">分组管理</h3><button id="closeGroups" aria-label="关闭分组管理" class="push">✕</button></div>
+  <div class="groupTools"><input type="search" id="filterGroups" placeholder="搜索分组" aria-label="搜索分组" autocomplete="off"><button class="outline" id="newGroup">＋ 普通分组</button><button id="newFeed" class="primary">＋ 订阅分组</button></div>
+  <div id="groupList"></div>
+</dialog>
 <dialog id="modal"><form>
   <h3 id="title"></h3><label id="field"><span id="caption"></span><input id="value" maxlength="64" autocomplete="off"></label>
   <label id="paste"><span id="hint"></span><textarea id="links" spellcheck="false" placeholder="tsubasa://…"></textarea></label>
-  <p id="error" role="alert"></p><div class="bar"><button type="button" class="push outline" id="cancel">取消</button><button class="primary" id="ok">确定</button></div>
+  <div id="extra"></div>
+  <p id="error" role="alert"></p><div class="bar"><button type="button" class="push outline" id="cancel">取消</button><button class="primary" id="ok">确定</button><button class="outline" id="saveFeed" hidden>仅保存</button></div>
 </form></dialog>
 <div id="notice" role="status" hidden></div>
 <script type="module" src="app.js"></script>

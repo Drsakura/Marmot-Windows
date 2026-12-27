@@ -1,4 +1,4 @@
-param([switch]$Test,[switch]$Installer)
+param([switch]$Test,[switch]$Installer,[switch]$WithSingBox)
 $ErrorActionPreference='Stop'
 Push-Location $PSScriptRoot
 try {
@@ -17,7 +17,8 @@ try {
     if ($LASTEXITCODE) { throw 'Cargo build failed' }
     $version=(Get-Content -Raw src-tauri/tauri.conf.json | ConvertFrom-Json).version
     if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid version" }
-    $to="dist/Tuboshu-$version-win-x64"
+    $suffix=if($WithSingBox){'-local'}else{''}
+    $to="dist/Tuboshu-$version$suffix-win-x64"
     New-Item -ItemType Directory -Force "$to/licenses" | Out-Null
     Copy-Item -LiteralPath src-tauri/target/release/tuboshu.exe -Destination "$to/Tuboshu.exe" -Force
     if(Test-Path src-tauri/target/release/WebView2Loader.dll) {
@@ -26,6 +27,14 @@ try {
     Copy-Item -LiteralPath engine/LICENSE,engine/NOTICE,engine/THIRD-PARTY-LICENSES.txt -Destination "$to/licenses" -Force
     Copy-Item -LiteralPath README.md -Destination $to -Force
     $expected=@('Tuboshu.exe','WebView2Loader.dll','README.md','licenses/LICENSE','licenses/NOTICE','licenses/THIRD-PARTY-LICENSES.txt')
+    if ($WithSingBox) {
+        $sb='.tools/sing-box-1.14.11-windows-amd64'
+        if ((Get-FileHash -LiteralPath "$sb/sing-box.exe").Hash -ne '221a7ecb4e3caa723f77976ed4e085d625f54d776d1425492aeef4a90cb814d6') { throw 'Unexpected sing-box build' }
+        if ((Get-FileHash -LiteralPath "$sb/libcronet.dll").Hash -ne '605af9efeb8daeab3926f6c3f34e0f075edf31645e2952be2e2a5dca13a97fc2') { throw 'Unexpected Cronet build' }
+        Copy-Item -LiteralPath "$sb/sing-box.exe","$sb/libcronet.dll" -Destination $to -Force
+        Copy-Item -LiteralPath "$sb/LICENSE" -Destination "$to/licenses/sing-box-LICENSE" -Force
+        $expected+=@('sing-box.exe','libcronet.dll','licenses/sing-box-LICENSE')
+    }
     $actual=Get-ChildItem -Path $to -File -Force -Recurse | ForEach-Object {[IO.Path]::GetRelativePath((Resolve-Path $to).Path,$_.FullName).Replace('\','/')}
     if (Compare-Object $expected $actual) { throw "Unexpected files in the portable package. Check $to" }
     Compress-Archive -LiteralPath $to -DestinationPath "$to.zip" -Force
@@ -33,11 +42,13 @@ try {
     if($Installer){
         $nsis='.tools/nsis/nsis-3.11/makensis.exe'
         if (!(Test-Path $nsis)) { $nsis=(Get-Command makensis.exe -ErrorAction Stop).Source }
-        & $nsis /V2 /INPUTCHARSET UTF8 "/DVERSION=$version" installer/tuboshu.nsi
+        $flags=@()
+        if($WithSingBox){$flags+='/DWITH_SING_BOX'}
+        & $nsis @flags /V2 /INPUTCHARSET UTF8 "/DVERSION=$version" "/DSUFFIX=$suffix" installer/tuboshu.nsi
         if ($LASTEXITCODE) { throw 'NSIS failed' }
-        $outputs+="dist/Tuboshu-$version-setup-x64.exe"
+        $outputs+="dist/Tuboshu-$version$suffix-setup-x64.exe"
     }
     $hashes=foreach ($file in $outputs) {((Get-FileHash $file).Hash.ToLower()+'  '+(Split-Path $file -Leaf))}
-    $hashes | Set-Content "dist/Tuboshu-$version-SHA256SUMS.txt" -Encoding ascii
+    $hashes | Set-Content "dist/Tuboshu-$version$suffix-SHA256SUMS.txt" -Encoding ascii
     $hashes
 } finally {Pop-Location}

@@ -25,6 +25,30 @@ fn wide(s: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
 fn last() -> String {
     std::io::Error::last_os_error().to_string()
 }
+// Query the calling process, not the user's membership of Administrators.
+// The GUI and the TUN helper normally have different access tokens.
+pub fn elevated() -> Option<bool> {
+    use windows_sys::Win32::Security::{
+        GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
+    };
+    unsafe {
+        let mut handle = null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut handle) == 0 {
+            return None;
+        }
+        let token = File::from_raw_handle(handle);
+        let mut elevation = TOKEN_ELEVATION::default();
+        let mut len = 0;
+        let ok = GetTokenInformation(
+            token.as_raw_handle(),
+            TokenElevation,
+            (&mut elevation as *mut TOKEN_ELEVATION).cast(),
+            size_of_val(&elevation) as u32,
+            &mut len,
+        );
+        (ok != 0).then_some(elevation.TokenIsElevated != 0)
+    }
+}
 pub fn crypt(bytes: &[u8], protect: bool) -> Result<Vec<u8>> {
     let src = CRYPT_INTEGER_BLOB {
         cbData: bytes.len() as u32,
@@ -135,17 +159,17 @@ pub fn track(job: &File, child: &std::process::Child) -> Result<()> {
     }
     Ok(())
 }
-fn pipe_name(pid: u32) -> String {
-    format!(r"\\.\pipe\Tuboshu-{}-v1", pid)
+fn pipe_name(pid: u32, proxy: bool) -> String {
+    format!(r"\\.\pipe\Tuboshu-{pid}-v2-{proxy}")
 }
-pub fn elevate() -> Result<File> {
+pub fn launch(proxy: bool) -> Result<File> {
     let pid = std::process::id();
     let exe = wide(std::env::current_exe().map_err(|e| e.to_string())?);
     let params = wide(format!("--helper {pid}"));
     let verb = wide("runas");
     unsafe {
         let h = CreateNamedPipeW(
-            wide(pipe_name(pid)).as_ptr(),
+            wide(pipe_name(pid, proxy)).as_ptr(),
             PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
             PIPE_REJECT_REMOTE_CLIENTS | PIPE_NOWAIT,
             1,
@@ -158,6 +182,21 @@ pub fn elevate() -> Result<File> {
             return Err(last());
         }
         let file = File::from_raw_handle(h);
+        if proxy {
+            use std::os::windows::process::CommandExt;
+            let mut child =
+                std::process::Command::new(std::env::current_exe().map_err(|e| e.to_string())?)
+                    .arg("--proxy-helper")
+                    .arg(pid.to_string())
+                    .creation_flags(0x08000000)
+                    .spawn()
+                    .map_err(|e| format!("启动系统代理助手失败：{e}"))?;
+            if let Err(e) = accept(&file, child.id()) {
+                let _ = child.kill();
+                return Err(e);
+            }
+            return Ok(file);
+        }
         let mut info = SHELLEXECUTEINFOW::default();
         info.cbSize = std::mem::size_of_val(&info) as u32;
         info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
@@ -197,12 +236,12 @@ fn accept(file: &File, pid: u32) -> Result<()> {
     }
     Ok(())
 }
-pub fn client(pid: u32) -> Result<File> {
+pub fn client(pid: u32, proxy: bool) -> Result<File> {
     let pipe = OpenOptions::new()
         .read(true)
         .write(true)
         .security_qos_flags(SECURITY_SQOS_PRESENT | SECURITY_ANONYMOUS)
-        .open(pipe_name(pid))
+        .open(pipe_name(pid, proxy))
         .map_err(|e| e.to_string())?;
     unsafe {
         let mut server = 0;
@@ -262,7 +301,7 @@ mod tests {
         let pid = std::process::id();
         let h = unsafe {
             CreateNamedPipeW(
-                wide(pipe_name(pid)).as_ptr(),
+                wide(pipe_name(pid, false)).as_ptr(),
                 PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
                 PIPE_REJECT_REMOTE_CLIENTS | PIPE_NOWAIT,
                 1,
@@ -275,7 +314,7 @@ mod tests {
         assert_ne!(h, INVALID_HANDLE_VALUE);
         let mut file = unsafe { File::from_raw_handle(h) };
         let client = std::thread::spawn(move || {
-            let mut f = client(pid).unwrap();
+            let mut f = client(pid, false).unwrap();
             let data = recv::<String>(&mut f).unwrap();
             send(&mut f, &data).unwrap()
         });

@@ -3,9 +3,12 @@ Unicode true
 !include "x64.nsh"
 !define APP "Tuboshu"
 !define UNKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Tuboshu"
-!define SRC "..\dist\Tuboshu-${VERSION}-win-x64"
+!ifndef SUFFIX
+!define SUFFIX ""
+!endif
+!define SRC "..\dist\Tuboshu-${VERSION}${SUFFIX}-win-x64"
 Name "Tuboshu ${VERSION}"
-OutFile "..\dist\Tuboshu-${VERSION}-setup-x64.exe"
+OutFile "..\dist\Tuboshu-${VERSION}${SUFFIX}-setup-x64.exe"
 RequestExecutionLevel admin
 InstallDir "$PROGRAMFILES64\Tuboshu"
 SetCompressor /SOLID lzma
@@ -41,9 +44,16 @@ Section "Tuboshu"
   File "${SRC}\Tuboshu.exe"
   File "${SRC}\WebView2Loader.dll"
   File "${SRC}\README.md"
+!ifdef WITH_SING_BOX
+  File "${SRC}\sing-box.exe"
+  File "${SRC}\libcronet.dll"
+!endif
   SetOutPath "$INSTDIR\licenses"
   File "${SRC}\licenses\LICENSE"
   File "${SRC}\licenses\NOTICE"
+!ifdef WITH_SING_BOX
+  File "${SRC}\licenses\sing-box-LICENSE"
+!endif
   File "${SRC}\licenses\THIRD-PARTY-LICENSES.txt"
   SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
@@ -63,6 +73,11 @@ Section "Uninstall"
   Delete "$INSTDIR\Tuboshu.exe"
   Delete "$INSTDIR\WebView2Loader.dll"
   Delete "$INSTDIR\README.md"
+!ifdef WITH_SING_BOX
+  Delete "$INSTDIR\sing-box.exe"
+  Delete "$INSTDIR\libcronet.dll"
+  Delete "$INSTDIR\licenses\sing-box-LICENSE"
+!endif
   Delete "$INSTDIR\licenses\LICENSE"
   Delete "$INSTDIR\licenses\NOTICE"
   Delete "$INSTDIR\licenses\THIRD-PARTY-LICENSES.txt"

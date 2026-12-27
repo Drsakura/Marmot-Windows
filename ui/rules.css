@@ -1,0 +1,47 @@
+#config{height:100%;overflow:auto}
+.ruleWrap{height:100%;min-height:460px;max-width:1080px;margin:auto;padding:14px clamp(16px,3%,32px);display:flex;flex-direction:column}
+.ruleHeading,#ruleTest,.ruleTools,.testRow,.ruleQuick,.ruleEnd,.ruleOps{display:flex;align-items:center;gap:10px}
+.ruleHeading{min-height:35px;margin-bottom:10px}
+.ruleHeading h2{margin:0 6px 0 0;font-size:19px;font-weight:600}
+#ruleMode,#ruleCount{color:var(--mut);font-size:12px}
+#ruleEnable,.testRow button,.ruleQuick button,#ruleNew{color:var(--blue)}
+#ruleTest,#ruleResult{background:var(--shell);padding:13px 15px;border-radius:6px}
+#ruleTest label{font-weight:600}
+#ruleTarget{flex:1;min-width:0}
+#ruleTest button{padding-inline:22px}
+#config input{margin:0}
+#ruleResult:empty{display:none}
+#ruleTest:has(+ #ruleResult:not(:empty)){border-radius:6px 6px 0 0}
+#ruleResult{border-radius:0 0 6px 6px;display:flex;align-items:center;gap:6px;padding-top:0}
+.testRow,.testReason{flex:1;min-width:0}
+.testReason>*{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.testReason strong,.ruleValue{user-select:text;font-family:Consolas,"Microsoft YaHei UI",monospace}
+.testReason strong{font-size:14px}
+.ruleQuick{gap:1px}
+.ruleQuick small{margin-right:7px}
+.ruleQuick button{background:var(--paper);padding:5px 10px}
+.ruleTools{margin:17px 0 10px}
+#ruleFilter{width:clamp(174px,24%,258px);margin-left:auto!important}
+.ruleLine{display:grid;grid-template-columns:46px 88px minmax(0,1fr) 61px 144px;align-items:center;min-height:41px;gap:6px;padding:0 9px;border-bottom:1px solid var(--line)}
+.ruleLine>*:first-child{justify-self:center}
+.ruleLabels{background:var(--shell);color:var(--mut);min-height:32px;font-size:12px;border-top:1px solid var(--line)}
+.ruleLabels span:last-child{text-align:right;padding-right:13px}
+#ruleList{flex:1;overflow:auto;scrollbar-width:thin}
+#ruleList .ruleLine:hover{background:var(--shell)}
+#ruleList input{width:15px;height:15px;accent-color:var(--blue)}
+.ruleToggle{display:flex;gap:5px;align-items:center;cursor:pointer}
+.ruleLine.matched{background:color-mix(in srgb,var(--sel) 55%,transparent);box-shadow:inset 2px 0 var(--blue)}
+.ruleValue{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.inactive>:is(span,.ruleValue){opacity:.5}
+.ruleBadge{color:var(--blue);background:var(--sel);border-radius:4px;padding:2px 9px;font-size:12px;justify-self:start}
+.ruleBadge.direct{color:var(--green);background:color-mix(in srgb,var(--green) 10%,transparent)}
+.ruleBadge.reject,.ruleError,.ruleOps button:last-child:hover{color:light-dark(#aa2929,#ffacac)}
+.ruleBadge.reject{background:color-mix(in srgb,currentColor 10%,transparent)}
+.ruleOps{justify-content:flex-end;gap:1px}
+.ruleOps button{padding:4px 7px}
+.ruleOps button:last-child{color:var(--mut)}
+.ruleEmpty{color:var(--mut);text-align:center;padding-top:50px}
+.ruleEnd{border-top:1px solid var(--line);padding:10px 7px 0}
+.ruleEnd strong{color:var(--blue)}
+.ruleEnd small{margin-left:auto}
+@media(max-width:830px){#ruleResult{display:block}.ruleQuick{margin-top:8px}.ruleQuick small{margin-left:0}}
