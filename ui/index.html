@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Tuboshu</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="usage.css"><link rel="stylesheet" href="rules.css">
+<title>Tuboshu</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="usage.css"><link rel="stylesheet" href="rules.css"><link rel="stylesheet" href="health.css">
 </head><body>
 <header>
   <button id="add" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 20 20"><path d="M10 3v14M3 10h14"/></svg>添加<svg viewBox="0 0 20 20"><path d="m5 8 5 5 5-5"/></svg></button>
@@ -9,8 +9,10 @@
     <button class="active"><svg viewBox="0 0 20 20"><path d="M2 6h15l-4-4M18 14H3l4 4"/></svg>连接</button>
     <button><svg viewBox="0 0 20 20"><path d="M3 3v14h14M7 13V9m4 4V4m4 9V7"/></svg>用量</button>
     <button><svg viewBox="0 0 20 20"><path d="M3 4h4m4 0h6M3 10h8m4 0h2M3 16h2m4 0h8"/><circle cx="9" cy="4" r="2"/><circle cx="13" cy="10" r="2"/><circle cx="7" cy="16" r="2"/></svg>配置</button>
+    <button><svg viewBox="0 0 20 20"><path d="M1 10h4l3-7 4 14 3-7h4"/></svg>网络诊断</button>
     <button aria-label="设置" title="设置"><svg viewBox="0 0 20 20"><path d="M8 2h4l.6 2.1 1.5.9 2.1-.4 2 3.4-1.6 1.6v1l1.6 1.5-2 3.4-2.1-.5-1.5.9L12 18H8l-.6-2.1-1.5-.9-2.1.5-2-3.4 1.6-1.5v-1L1.8 8l2-3.4 2.1.4 1.5-.9z"/><circle cx="10" cy="10" r="2.7"/></svg></button>
   </nav>
+  <button id="updateReady" class="push" hidden>重启更新</button>
   <small id="engineLabel" class="push">Yamabiko 310.34</small>
 </header>
 <main>
@@ -51,8 +53,8 @@
     <small id="modeInfo"></small>
     <div class="pair line"><b id="inboundLabel">TUN 模式</b><span id="tun">未启动</span></div>
     <div class="pair"><small id="addrLabel">网卡地址</small><span id="address">—</span></div>
-    <div class="pair"><small>活跃链路</small><span id="paths">—</span></div>
-    <div class="pair"><small>丢包率</small><span id="loss">—</span></div>
+    <button class="pair" id="pathSummary" title="打开网络诊断。活跃数按发送路径统计，核心会动态选择路径。"><small>链路</small><span id="paths">—</span><svg viewBox="0 0 16 16"><path d="m6 3 5 5-5 5"/></svg></button>
+    <div class="pair" id="repairRow"><small title="本次连接通过前向纠错恢复的数据包数">FEC 补回</small><span id="repaired">—</span></div>
     <div class="pair lower"><small>下载测试</small><b id="speed">—</b></div>
     <button class="outline" id="test" disabled title="从 speed.cloudflare.com 下载 10 MB，测试当前网络">10M 测速</button>
   </aside>
@@ -94,21 +96,40 @@
 </section>
 <section id="config" hidden>
   <div class="ruleWrap">
-    <div class="ruleHeading"><h2>分流规则</h2><span id="ruleMode"></span><button id="ruleEnable">切换到自定义分流</button></div>
+    <div class="ruleHeading"><h2>分流规则</h2><select id="profileChoice" aria-label="分流配置"><option value="default">默认配置</option><option value="manual">仅自定义</option></select><span id="ruleMode"></span><button id="ruleEnable">切换到自定义分流</button></div>
     <form id="ruleTest">
       <label for="ruleTarget">规则测试</label>
       <input id="ruleTarget" type="text" maxlength="4096" autocomplete="off" spellcheck="false" placeholder="输入域名、网址或 IP 地址，按 Enter 测试">
+      <select id="ruleProto" aria-label="测试协议"><option value="">地址</option><option value="udp">UDP</option><option value="stun">STUN</option></select>
+      <input id="rulePort" type="number" min="1" max="65535" aria-label="UDP 端口" placeholder="端口" hidden>
       <button class="primary">测试</button>
     </form>
     <div id="ruleResult" aria-live="polite"></div>
     <div class="ruleTools">
-      <strong>匹配顺序</strong><small id="ruleCount"></small>
+      <div class="switch"><button id="manualTab">自定义</button><button id="presetTab">默认规则</button></div>
+      <select id="ruleGroup" aria-label="默认规则分类" hidden></select><small id="ruleCount"></small>
       <input type="search" id="ruleFilter" aria-label="筛选规则" placeholder="筛选域名、IP 或动作">
       <button id="ruleNew" class="outline">＋ 添加规则</button>
     </div>
-    <div class="ruleLine ruleLabels"><span>启用</span><span>匹配类型</span><span>匹配内容</span><span>动作</span><span>操作</span></div>
+    <div id="presetInfo" hidden></div><div id="ruleLabels" class="ruleLine ruleLabels"><span>启用</span><span>匹配类型</span><span>匹配内容</span><span>动作</span><span>操作</span></div>
     <div id="ruleList"></div>
-    <div class="ruleEnd"><span>未匹配</span><strong>代理</strong><small>从上到下，首条命中生效</small></div>
+    <div id="presetPager" hidden><button id="prevRule">上一页</button><span id="pageNumber"></span><button id="nextRule">下一页</button></div>
+    <div class="ruleEnd"><span>未匹配</span><strong>代理</strong><small id="ruleEndHint">自定义 → 白名单 → 默认规则，首条命中生效</small></div>
+  </div>
+</section>
+<section id="health" hidden>
+  <div class="healthWrap">
+    <div class="healthHead"><h2>网络诊断</h2><strong id="healthState"></strong><small id="healthInfo"></small>
+      <button id="healthExport" class="outline push">导出诊断</button></div>
+    <div id="healthMetrics"></div>
+    <div class="chartHead"><strong>链路趋势</strong><small>最近 30 分钟</small><span id="chartPoint"></span>
+      <div class="switch push" id="chartSwitch"><button>丢包</button><button>延迟</button><button>FEC 修复</button></div>
+    </div>
+    <div id="plot"><canvas id="historyChart" role="img" aria-label="最近三十分钟的链路趋势"></canvas><small id="noChart"></small></div>
+    <div class="pathTitle"><strong>路径明细</strong><small id="healthSummary"></small></div>
+    <div class="pathTable"><table><thead><tr><th>路径</th><th>状态</th><th>最短往返</th><th>上行丢包</th><th>下行丢包</th><th>发送包数</th><th>接收包数</th><th>中断</th></tr></thead><tbody id="pathData"></tbody></table></div>
+    <div id="healthNote"></div>
+    <details id="healthEvents"><summary>中断与恢复记录</summary><div id="healthList"></div></details>
   </div>
 </section>
 <section id="settings" hidden>
@@ -149,6 +170,8 @@
     </section>
     <section>
       <h3>连接日志</h3>
+      <label class="check"><input type="checkbox" id="autoHeal">全部路径持续中断时自动重连</label>
+      <p>仅适用于 Tsubasa。全部路径中断且无下行进展 15 秒后向 speed.cloudflare.com 发起 1 字节 HTTPS 测试。测试未通过且满 30 秒才重连，后续间隔 60、120 秒。重启期间可能短暂直连，AI 模式不自动重启。</p>
       <label class="check"><input type="checkbox" id="liveCheck">实时显示连接路径与规则</label>
       <p>日志含应用名、目标地址及分流依据，仅在窗口内保留最近 800 条。关闭后下次连接生效。导出的诊断文件仅含状态、耗时和错误分类，保存在下载目录。</p>
     </section>
@@ -163,9 +186,15 @@
       <p id="trayHint">点击 × 后连接继续运行。左键点击托盘图标恢复主界面，右键选择「关闭并退出」会断开连接并退出程序。</p>
       <button id="quitApp" class="outline">关闭并退出</button>
     </section>
+    <section id="updates">
+      <div class="pair"><h3>软件更新</h3><button id="updateAction" class="outline" disabled>检查更新</button></div>
+      <p>当前版本 <b id="appVersion">—</b>　<span id="updateStatus" role="status"></span></p>
+      <label class="check"><input id="autoUpdate" type="checkbox" disabled>自动检查并下载新版本</label>
+      <p>启动时和每 12 小时检查 GitHub 正式版。下载和签名校验在后台完成，点击「重启更新」才会断开连接。保留节点、设置和独立安装的 sing-box。</p>
+    </section>
     <section>
       <h3>关于</h3>
-      <p>Tuboshu 0.6.2 · Windows x64 · Wire v2<br>HY2 / VLESS / VMess / SS 等 · sing-box 1.14.11 · TUN 与系统代理<br>Yamabiko / Tsubasa · PolyForm Noncommercial 1.0.0<br>Required Notice: Copyright 2026 AFK-in-RL (https://github.com/AFK-in-RL)</p>
+      <p>Tuboshu <span id="aboutVersion"></span> · Windows x64 · Wire v2<br>HY2 / VLESS / VMess / SS 等 · sing-box 1.14.11 · TUN 与系统代理<br>Yamabiko / Tsubasa · PolyForm Noncommercial 1.0.0<br>Required Notice: Copyright 2026 AFK-in-RL (https://github.com/AFK-in-RL)</p>
       <p>节点库由 Windows DPAPI 加密，保存在当前用户的本地应用数据目录。10M 测速会向 speed.cloudflare.com 发起下载。</p>
     </section>
   </div>

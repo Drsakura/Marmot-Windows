@@ -1,4 +1,4 @@
-param([switch]$Test,[switch]$Installer,[switch]$WithSingBox)
+param([switch]$Test,[switch]$Installer,[switch]$WithSingBox,[switch]$SignUpdate)
 $ErrorActionPreference='Stop'
 Push-Location $PSScriptRoot
 try {
@@ -17,16 +17,17 @@ try {
     if ($LASTEXITCODE) { throw 'Cargo build failed' }
     $version=(Get-Content -Raw src-tauri/tauri.conf.json | ConvertFrom-Json).version
     if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid version" }
+    $outDir="dist/v$version"
     $suffix=if($WithSingBox){'-local'}else{''}
-    $to="dist/Tuboshu-$version$suffix-win-x64"
+    $to="$outDir/Tuboshu-$version$suffix-win-x64"
     New-Item -ItemType Directory -Force "$to/licenses" | Out-Null
     Copy-Item -LiteralPath src-tauri/target/release/tuboshu.exe -Destination "$to/Tuboshu.exe" -Force
     if(Test-Path src-tauri/target/release/WebView2Loader.dll) {
         Copy-Item -LiteralPath src-tauri/target/release/WebView2Loader.dll -Destination $to -Force
     }
-    Copy-Item -LiteralPath engine/LICENSE,engine/NOTICE,engine/THIRD-PARTY-LICENSES.txt -Destination "$to/licenses" -Force
+    Copy-Item -LiteralPath engine/LICENSE,engine/NOTICE,engine/DEFAULT-RULES-NOTICE.txt,engine/THIRD-PARTY-LICENSES.txt -Destination "$to/licenses" -Force
     Copy-Item -LiteralPath README.md -Destination $to -Force
-    $expected=@('Tuboshu.exe','WebView2Loader.dll','README.md','licenses/LICENSE','licenses/NOTICE','licenses/THIRD-PARTY-LICENSES.txt')
+    $expected=@('Tuboshu.exe','WebView2Loader.dll','README.md','licenses/LICENSE','licenses/NOTICE','licenses/DEFAULT-RULES-NOTICE.txt','licenses/THIRD-PARTY-LICENSES.txt')
     if ($WithSingBox) {
         $sb='.tools/sing-box-1.14.11-windows-amd64'
         if ((Get-FileHash -LiteralPath "$sb/sing-box.exe").Hash -ne '221a7ecb4e3caa723f77976ed4e085d625f54d776d1425492aeef4a90cb814d6') { throw 'Unexpected sing-box build' }
@@ -46,9 +47,16 @@ try {
         if($WithSingBox){$flags+='/DWITH_SING_BOX'}
         & $nsis @flags /V2 /INPUTCHARSET UTF8 "/DVERSION=$version" "/DSUFFIX=$suffix" installer/tuboshu.nsi
         if ($LASTEXITCODE) { throw 'NSIS failed' }
-        $outputs+="dist/Tuboshu-$version$suffix-setup-x64.exe"
+        $outputs+="$outDir/Tuboshu-$version$suffix-setup-x64.exe"
+    }
+    if ($SignUpdate) {
+        if ($WithSingBox) { throw 'Use the public build for signed updates, without -WithSingBox' }
+        & "$PSScriptRoot/tools/sign-update.ps1" -Exe "$to/Tuboshu.exe" -Version $version
+        cargo test --release --locked --manifest-path src-tauri/Cargo.toml -- --ignored --exact update::tests::signed_artifacts
+        if ($LASTEXITCODE) { throw 'Update signature or payload verification failed' }
+        $outputs+=@("$outDir/Tuboshu-$version-update-x64.bin","$outDir/Tuboshu-update-x64.json")
     }
     $hashes=foreach ($file in $outputs) {((Get-FileHash $file).Hash.ToLower()+'  '+(Split-Path $file -Leaf))}
-    $hashes | Set-Content "dist/Tuboshu-$version$suffix-SHA256SUMS.txt" -Encoding ascii
+    $hashes | Set-Content "$outDir/Tuboshu-$version$suffix-SHA256SUMS.txt" -Encoding ascii
     $hashes
 } finally {Pop-Location}

@@ -372,6 +372,50 @@ mod tests {
                 .success());
         }
         let bind = || TcpListener::bind("127.0.0.1:0").unwrap();
+        // Validate the bundled profile with a real HTTP listener and a local
+        // destination. The proxy endpoint is deliberately unreachable.
+        {
+            let local = bind();
+            let port = local.local_addr().unwrap().port();
+            let mut session = crate::tun::Session::new(false).unwrap();
+            session.set_policy(&[], Some(port)).unwrap();
+            session.preset = true;
+            let config = session
+                .config("socks5://127.0.0.1:1", "strict", &[], false, true)
+                .unwrap();
+            drop(local);
+            let _child = start("client.json", config.to_string(), port);
+            let origin = bind();
+            let addr = origin.local_addr().unwrap();
+            let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            client
+                .set_read_timeout(Some(Duration::from_secs(4)))
+                .unwrap();
+            write!(
+                client,
+                "GET http://{addr}/local HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n"
+            )
+            .unwrap();
+            origin.set_nonblocking(true).unwrap();
+            let until = Instant::now() + Duration::from_secs(4);
+            let mut peer = loop {
+                if let Ok((s, _)) = origin.accept() {
+                    break s;
+                }
+                assert!(Instant::now() < until, "local route failed");
+                std::thread::sleep(Duration::from_millis(10));
+            };
+            peer.set_nonblocking(false).unwrap();
+            peer.set_read_timeout(Some(Duration::from_secs(4))).unwrap();
+            let mut line = String::new();
+            BufReader::new(&peer).read_line(&mut line).unwrap();
+            assert!(line.starts_with("GET /local "));
+            peer.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
+                .unwrap();
+            let mut result = String::new();
+            BufReader::new(client).read_line(&mut result).unwrap();
+            assert!(result.contains("204"));
+        }
         let origin = bind();
         let listen = bind();
         let local = bind();

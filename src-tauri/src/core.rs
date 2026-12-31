@@ -47,6 +47,8 @@ pub enum Request {
         ai: bool,
         #[serde(default)]
         rules: Vec<crate::policy::Rule>,
+        #[serde(default)]
+        preset: bool,
     },
     Stop {
         #[serde(default)]
@@ -169,7 +171,7 @@ fn query(dir: &Path, quit: bool) -> Result<Value> {
     let obj = fetch(dir, "GET /status")?;
     let s = &obj["stats"];
     let mut v = json!({"running":true,"secure":s["secured"]==true && obj["waiting"].is_null(),
-        "up":s["bytes_up"],"down":s["bytes_down"],"rtt":s["rtt_ms"],"loss":s["loss_pct"],"paths":obj["paths"]});
+        "up":s["bytes_up"],"down":s["bytes_down"],"rtt":s["rtt_ms"],"minRtt":s["min_rtt_ms"],"loss":s["loss_pct"],"paths":obj["paths"],"delivered":s["delivered"],"recovered":s["recovered"]});
     if let Some(problem) = obj["waiting"]["problem"].as_str().filter(|s| !s.is_empty()) {
         v["waiting"] = json!(diagnostic::summary(problem));
     }
@@ -355,12 +357,13 @@ impl Engine {
                 live,
                 ai,
                 rules,
+                preset,
             } => {
                 if proxy != self.proxy_helper {
                     return Err("核心助手模式不匹配".into());
                 }
                 let sing = crate::singbox::supports(&link);
-                let custom = mode == "strict" && rules.iter().any(|r| r.enabled);
+                let custom = mode == "strict" && (preset || rules.iter().any(|r| r.enabled));
                 let mut tun = if ai || sing && !proxy || custom {
                     crate::tun::validate(&link, &mode, &direct, ai, proxy)?;
                     Some(crate::tun::Session::new(!sing)?)
@@ -379,6 +382,7 @@ impl Engine {
                 };
                 let (config, filename, program, args, exe) = if let Some(s) = &mut tun {
                     s.set_policy(&rules, port)?;
+                    s.preset = preset && custom && !ai;
                     (
                         s.config(&link, &mode, &direct, ai, live || details)?
                             .to_string(),

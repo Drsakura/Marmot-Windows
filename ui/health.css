@@ -1,0 +1,41 @@
+#health{height:100%;overflow:auto;font-variant-numeric:tabular-nums}
+.healthWrap{max-width:1140px;margin:auto;padding:14px clamp(16px,3%,32px)}
+.healthHead,.chartHead,.pathTitle{display:flex;gap:12px;align-items:center}
+.healthHead h2{font-size:19px;font-weight:600;margin:0}
+#healthInfo{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#healthState{white-space:nowrap}
+#health .bad,#status.warn{color:light-dark(#ba3925,#ffab99)}
+#pathSummary{margin:-5px -6px;padding:5px 6px;font-size:12px;font-variant-numeric:tabular-nums}
+#paths{margin-left:auto}
+#pathSummary svg{color:var(--mut);width:12px;height:12px}
+#pathSummary:hover #paths{color:var(--blue)}
+#health .muted{color:var(--mut)}
+#health .good{color:var(--green)}
+#power.warn span{background:light-dark(#b8511c,#fda87a);border-color:transparent}
+#healthMetrics{margin:14px 0;display:grid;grid-template-columns:repeat(5,1fr);padding:9px 0;background:var(--shell);border-radius:6px}
+#healthMetrics>div{min-width:0;padding:0 clamp(8px,1.6vw,24px)}
+#healthMetrics>div+div{border-left:1px solid var(--line)}
+#healthMetrics>div:nth-child(4) strong{color:var(--blue)}
+#healthMetrics strong{display:block;white-space:nowrap;font:600 clamp(16px,2vw,24px)/1.45 "Segoe UI";text-overflow:ellipsis;overflow:hidden}
+.chartHead strong,.pathTitle strong{font-weight:600;font-size:14px}
+#chartSwitch{display:flex;width:auto;gap:0}
+#chartSwitch button{padding:5px 13px}
+#chartPoint{color:var(--blue);font-size:12px;white-space:pre}
+#plot{position:relative;margin:8px 0 16px}
+#historyChart{width:100%;height:clamp(108px,18vh,240px);display:block;cursor:crosshair}
+#noChart{position:absolute;top:35%;left:50%;transform:translateX(-50%);padding:5px;background:var(--paper)}
+#noChart:empty{display:none}
+.pathTable{margin-top:8px;overflow:auto}
+#health table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap;font-size:13px}
+#health td,#health th{padding:6px 8px;border-bottom:1px solid var(--line)}
+#health th{background:var(--shell);font-weight:500;color:var(--mut)}
+#health :is(td,th):nth-child(-n+2){text-align:left}
+#health td[colspan]{text-align:center;color:var(--mut);height:70px}
+#healthNote{margin:12px 0;color:var(--mut);font-size:12px}
+#healthEvents summary{cursor:pointer;color:var(--blue)}
+#healthList{margin:8px 0;line-height:1.9;user-select:text}
+@media(max-width:840px){
+  header{gap:5px}header nav button{padding-inline:9px;gap:5px}
+  #engineLabel{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #healthMetrics>div{padding:0 8px}
+}

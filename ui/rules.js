@@ -1,3 +1,4 @@
+import {browserRules} from './preset.js'
 const kinds={domain:'精确域名',suffix:'域名后缀',keyword:'域名关键词',cidr:'IP / 网段'}
 const actions={proxy:'代理',direct:'直连',reject:'拒绝'}
 const legacyRule=d=>({kind:d.startsWith('=')?'domain':'suffix',value:d.replace(/^=/,''),enabled:true,action:'direct'})
@@ -6,8 +7,11 @@ export function setupRules({$,el,button,modal,input,confirmAction,invoke,notify,
   let seq=0, tested=false
   const result=$('ruleResult'),target=$('ruleTarget'),list=$('ruleList')
   function badge(action){
-    return el('span',actions[action]||'智能','ruleBadge '+action)
+    return el('span',actions[action]||({sniff:'识别','hijack-dns':'接管'})[action]||'智能','ruleBadge '+action)
   }
+  const preset=browserRules({$,el,button,badge,invoke,actions,store})
+  let tabChosen=false
+  function tab(v){tabChosen=true;preset.show(v);if(!v)rows()}
   function legacyChange(d){
     const db=store()
     if($('direct').value!==db.direct.join('\n'))throw '请先回到设置保存白名单草稿'
@@ -35,7 +39,7 @@ export function setupRules({$,el,button,modal,input,confirmAction,invoke,notify,
     }else if(index!=null)db.rules[index]=clean
     else db.rules.push(clean)
     $('ruleFilter').value=''
-    commit(quick)
+    tab(false);commit(quick)
     if(quick)list.scrollTop=0
     else if(index==null)list.scrollTop=list.scrollHeight
   }
@@ -79,18 +83,26 @@ export function setupRules({$,el,button,modal,input,confirmAction,invoke,notify,
     result.replaceChildren()
     list.querySelector('.matched')?.classList.remove('matched')
     try{
-      const args={input:target.value,rules,direct,mode:mode(),ai}
-      const session=active()
+      const protocol=$('ruleProto').value
+      const args={input:target.value,rules,direct,mode:mode(),ai,preset:store().preset,protocol,port:protocol==='udp'?Number($('rulePort').value):null}
+      const live=active()
+      const session=live&&(live.preset!==args.preset||JSON.stringify([live.rules,live.direct])!==JSON.stringify([rules,direct]))?live:null
       const [data,current]=await Promise.all([invoke('test_rule',args),
-        session&&args.mode==='strict'?invoke('test_rule',{...args,direct:session.direct,rules:session.rules}):null])
+        session&&args.mode==='strict'?invoke('test_rule',{...args,direct:session.direct,rules:session.rules,preset:session.preset}):null])
       if(id!==seq)return
       const head=el('div','','testRow'),text=el('div','','testReason')
       text.append(el('strong',data.target),el('small',(current?'下次连接 · ':'')+data.reason))
       if(current)text.append(el('small','当前配置 · '+actions[current.action]+' · '+current.reason))
+      let reveal
+      if(data.builtin){
+        reveal=async()=>{await preset.load();if(seq===id){tab(true);preset.locate(data.builtin)}}
+
+      }else if(data.index!=null||data.legacy)tab(false)
       const match=[...list.children].find(row=>row.dataset.key===(data.legacy?'l'+data.legacy:'r'+data.index))
       if(match){match.classList.add('matched');match.scrollIntoView({block:'nearest'})}
-      if(data.preview)text.append(el('small','自定义预览 · '+actions[data.preview.action]+' · '+data.preview.reason))
+      if(data.preview)text.append(el('small','分流预览 · '+actions[data.preview.action]+' · '+data.preview.reason))
       head.append(badge(data.action),text)
+      if(reveal)head.append(button('定位规则',reveal))
       if(data.index!=null||data.legacy){
         const b=button(data.preview?'编辑预览规则':'编辑命中规则',()=>edit(data.index,data.legacy))
         b.disabled=locked();head.append(b)
@@ -99,9 +111,12 @@ export function setupRules({$,el,button,modal,input,confirmAction,invoke,notify,
       quick.append(el('small',data.kind==='cidr'?'仅此 IP · 置顶':'仅此域名 · 置顶'))
       for(const k of Object.keys(actions))quick.append(quickButton(data,k))
       result.append(head,quick)
+      if(reveal&&preset.open)await reveal()
+      else if(match)match.scrollIntoView({block:'nearest'})
     }catch(e){if(id===seq)result.append(el('span',String(e),'ruleError'))}
   }
   function rows(){
+    if(preset.open){preset.paint();return}
     const db=store(),q=$('ruleFilter').value.trim().toLowerCase()
     const fragment=document.createDocumentFragment()
     function addRow(r,i,d){
@@ -151,7 +166,12 @@ export function setupRules({$,el,button,modal,input,confirmAction,invoke,notify,
   }
   function refresh(){
     const db=store(),m=mode()
-    $('ruleMode').textContent=(db.ai?'AI 模式':m==='strict'?'自定义分流':m==='global'?'全局模式':'智能分流')+(locked()?' · 暂不可编辑':m==='strict'?(active()?' · 编辑后重连生效':' · 下次连接生效'):' · 仅预览')
+    $('ruleEndHint').textContent=db.preset?'自定义 → 白名单 → 默认规则，首条命中生效':'自定义 → 白名单，首条命中生效'
+    $('profileChoice').value=db.preset?'default':'manual'
+    $('profileChoice').disabled=locked()
+    if(!tabChosen)preset.show(db.preset&&!db.rules.length&&!db.direct.length)
+    $('ruleMode').textContent=(db.ai?'AI 模式':m==='strict'?(db.preset?'规则模式':'自定义分流'):m==='global'?'全局模式':'智能分流')+(locked()?' · 暂不可编辑':m==='strict'?(active()?' · 编辑后重连生效':' · 下次连接生效'):' · 仅预览')
+    $('ruleEnable').textContent=db.preset?'切换到默认配置':'切换到自定义分流'
     $('ruleEnable').hidden=db.ai||m==='strict'||locked()||!!active()
     $('ruleNew').disabled=locked()
     rows()
@@ -161,6 +181,18 @@ export function setupRules({$,el,button,modal,input,confirmAction,invoke,notify,
   $('ruleNew').onclick=()=>edit()
   $('ruleTest').onsubmit=e=>{e.preventDefault();test()}
   target.oninput=()=>{++seq;tested=false;result.replaceChildren();list.querySelector('.matched')?.classList.remove('matched')}
-  $('ruleFilter').oninput=rows
+  $('profileChoice').onchange=()=>{
+    store().preset=$('profileChoice').value==='default'
+    tab(store().preset);commit()
+  }
+  $('presetTab').onclick=()=>tab(true)
+  $('manualTab').onclick=()=>tab(false)
+  $('ruleProto').onchange=()=>{
+    const udp=$('ruleProto').value==='udp'
+    $('rulePort').hidden=!udp;$('rulePort').disabled=!udp;$('rulePort').required=udp
+    target.oninput()
+  }
+  $('rulePort').oninput=target.oninput
+  $('ruleFilter').oninput=()=>preset.open?preset.filter():rows()
   return refresh
 }

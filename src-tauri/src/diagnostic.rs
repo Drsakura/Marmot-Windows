@@ -101,6 +101,12 @@ fn file() -> Result<PathBuf> {
 pub struct Trace {
     last: Option<Instant>,
     state: String,
+    session: u64,
+    nodes: Vec<u64>,
+    salt: std::collections::hash_map::RandomState,
+    node: usize,
+    net: Option<Option<(u32, u32)>>,
+    last_net: Option<Instant>,
 }
 fn number(v: &Value) -> Value {
     if v.is_number() {
@@ -128,6 +134,8 @@ fn event(r: &Request, result: &Result<Value>, t: Duration) -> Value {
         details,
         lan,
         link,
+        preset,
+        rules,
         ..
     } = r
     {
@@ -139,9 +147,10 @@ fn event(r: &Request, result: &Result<Value>, t: Duration) -> Value {
         });
         row["inbound"] = json!(if *proxy { "system" } else { "tun" });
         row["ai"] = json!(ai);
+        row["preset"] = json!(preset);
         row["engine"] = json!(if crate::singbox::supports(link) {
             "sing-box"
-        } else if *ai {
+        } else if *ai || (mode == "strict" && (*preset || rules.iter().any(|r| r.enabled))) {
             "sing-box+yamabiko"
         } else {
             "yamabiko"
@@ -172,8 +181,19 @@ fn event(r: &Request, result: &Result<Value>, t: Duration) -> Value {
                 }
             }
             for k in [
-                "up", "down", "rtt", "loss", "elapsed", "statusMs", "failures", "exitCode",
-                "flowMs", "namesMs", "gapMs",
+                "up",
+                "down",
+                "rtt",
+                "loss",
+                "elapsed",
+                "statusMs",
+                "failures",
+                "exitCode",
+                "flowMs",
+                "namesMs",
+                "gapMs",
+                "delivered",
+                "recovered",
             ] {
                 if v[k].is_number() {
                     row[k] = number(&v[k]);
@@ -193,7 +213,7 @@ fn event(r: &Request, result: &Result<Value>, t: Duration) -> Value {
                 }
             }
             if let Some(p) = v["paths"].as_array() {
-                row["paths"]=Value::Array(p.iter().take(16).map(|x|json!({"id":number(&x["id"]),"rtt":number(&x["rtt_ms"]),"active":x["active"]==true,"dead":x["dead"]==true,"sent":number(&x["sent"]),"received":number(&x["received"])})).collect());
+                row["paths"]=Value::Array(p.iter().take(16).map(|x|json!({"id":number(&x["id"]),"rtt":number(&x["rtt_ms"]),"active":x["active"]==true,"dead":x["dead"]==true,"sent":number(&x["sent"]),"received":number(&x["received"]),"loss":number(&x["loss"]),"loss_in":number(&x["loss_in"]),"active_in":x["active_in"]==true})).collect());
             }
             if v["routes"]["count"].is_number() {
                 row["flows"] = number(&v["routes"]["count"])
@@ -210,13 +230,47 @@ fn event(r: &Request, result: &Result<Value>, t: Duration) -> Value {
 }
 impl Trace {
     pub fn record(&mut self, r: &Request, result: &Result<Value>, t: Duration) {
-        let row = event(r, result, t);
-        let state = format!("{}:{}", row["running"], row["secure"]);
+        let mut row = event(r, result, t);
+        if let Request::Start { link, .. } = r {
+            use std::hash::BuildHasher;
+            self.session = stamp().saturating_sub(t.as_millis() as u64);
+            let token = self.salt.hash_one(link);
+            self.node = if let Some(n) = self.nodes.iter().position(|v| *v == token) {
+                n + 1
+            } else {
+                self.nodes.push(token);
+                self.nodes.len()
+            };
+        }
+        row["nodeSlot"] = json!(self.node);
+        row["sessionStartMs"] = json!(self.session);
+        if matches!(r, Request::Start { .. })
+            || self
+                .last_net
+                .is_none_or(|i| i.elapsed() >= Duration::from_secs(10))
+        {
+            let now = crate::lan::physical_route();
+            if self.net.is_some_and(|old| old != now) {
+                row["networkChanged"] = json!(true)
+            }
+            self.net = Some(now);
+            self.last_net = Some(Instant::now());
+        }
+        let mut dead = 0u64;
+        if let Some(paths) = row["paths"].as_array() {
+            for (i, p) in paths.iter().enumerate() {
+                if p["dead"] == true {
+                    dead |= 1 << i;
+                }
+            }
+        }
+        let state = format!("{}:{}:{dead}", row["running"], row["secure"]);
         if matches!(r, Request::Status)
             && state == self.state
             && t.as_millis() < 1000
             && row["gapMs"].as_u64().unwrap_or(0) < 5000
             && [
+                "networkChanged",
                 "failure",
                 "warning",
                 "dnsWarning",
@@ -274,7 +328,11 @@ pub fn export_diagnostics(app: tauri::AppHandle, state: tauri::State<Runtime>) -
 }
 #[test]
 fn no_identifiers() {
-    let v = json!({"secure":true,"routes":{"events":[["proxy","secret.exe"]]},"paths":[{"address":"secret.example","rtt_ms":8}],"waiting":summary("handshake: read udp secret.example i/o timeout (retrying)")});
+    let v = json!({"secure":true,"routes":{"events":[["proxy","secret.exe"]]},"delivered":250,"recovered":15,"paths":[{"address":"secret.example","rtt_ms":8,"loss_in":0.052,"loss":0.1}],"waiting":summary("handshake: read udp secret.example i/o timeout (retrying)")});
     let line = event(&Request::Status, &Ok(v), Duration::from_secs(2)).to_string();
+    let sample: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(sample["recovered"], 15);
+    assert_eq!(sample["delivered"], 250);
+    assert_eq!(sample["paths"][0]["loss_in"], 0.052);
     assert!(!line.contains("secret") && line.contains("超时") && line.contains("2000"));
 }

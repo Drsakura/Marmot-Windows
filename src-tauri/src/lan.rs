@@ -59,6 +59,19 @@ fn physical_cost(r: &MIB_IPFORWARD_ROW2) -> Option<u32> {
     }
 }
 
+/// Compare only in process. Neither the interface nor the gateway is exported.
+pub fn physical_route() -> Option<(u32, u32)> {
+    routes()
+        .iter()
+        .filter_map(|r| Some((physical_cost(r)?, r)))
+        .min_by_key(|(cost, _)| *cost)
+        .map(|(_, r)| {
+            (r.InterfaceIndex, unsafe {
+                r.NextHop.Ipv4.sin_addr.S_un.S_addr
+            })
+        })
+}
+
 #[derive(Default)]
 pub struct Discovery {
     owned: Vec<MIB_IPFORWARD_ROW2>,

@@ -10,10 +10,11 @@ const path=require('node:path')
     p.on('pageerror',e=>errors.push(e.message))
     await p.route('**/*',route=>{
       const key=new URL(route.request().url()).pathname.slice(1)
-      if(['index.html','app.js','usage.js','ledger.js','usage.css','style.css','logo.svg','protocols.js','rules.js','rules.css','groups.js'].includes(key))return route.fulfill({path:path.resolve('ui',key)})
+      if(['index.html','app.js','usage.js','ledger.js','usage.css','style.css','logo.svg','protocols.js','rules.js','rules.css','groups.js','health.js','health.css','preset.js'].includes(key))return route.fulfill({path:path.resolve('ui',key)})
       return route.abort()
     })
-    await p.addInitScript(()=>{
+    await p.addInitScript(({snapshot,version})=>{
+      window.snapshot=snapshot
       let running=false,proxy=false
       window.calls=[]
       window.__TAURI__={core:{Channel:class {},invoke:async(cmd,args)=>{
@@ -23,6 +24,17 @@ const path=require('node:path')
         if(cmd==='show_main'){window.shown=true;return}
         if(cmd==='finish_exit'){window.exited=true;return}
         if(cmd==='sync_title'){window.titleState=args;return}
+        if(cmd==='update_info'){
+          if(args.online)window.onlineChecks=(window.onlineChecks||0)+1
+          if(args.online&&window.downloadError)throw '更新签名或内容校验失败'
+          if(args.online&&window.available)window.cachedUpdate=true
+          return {current:version,pending:window.cachedUpdate?'0.7.0':null}
+        }
+        if(cmd==='restart_update'){
+          window.updateRequest=args.version
+          if(window.invalidated){window.cachedUpdate=false;throw '更新签名或内容校验失败'}
+          throw '未取得更新权限，已保留当前连接'
+        }
         if(cmd==='load_profiles')return JSON.parse(localStorage.getItem('store'))
         if(cmd==='save_profiles')return localStorage.setItem('store',JSON.stringify(args.profiles))
         if(cmd==='fetch_subscription'){
@@ -31,13 +43,15 @@ const path=require('node:path')
         }
         if(cmd==='check_core')return
         if(cmd==='tcp_delay')return 53
+        if(cmd==='default_rules')return window.snapshot
         if(cmd==='normalize_rule')return args.rule
         if(cmd==='test_rule'){
+          if(args.preset&&args.input==='wx.qq.com'&&!args.rules.length)return {target:args.input,kind:'domain',action:'direct',reason:'默认配置 · 腾讯服务 · qq.com',builtin:{group:4,field:'domain_suffix',value:'qq.com'}}
           const index=args.rules.findIndex(r=>r.enabled&&r.value===args.input)
           return {index:index<0?null:index,target:args.input,kind:'domain',reason:index<0?'默认出口':'第 '+(index+1)+' 条 · '+args.input,action:args.rules[index]?.action||'proxy'}
         }
         if(cmd==='parse_links'&&args.text.startsWith('hy2://'))return [{link:args.text,name:'HY2 测试',host:'demo.example',port:443,transport:'QUIC',protocol:'HY2',tls:'TLS'}]
-        if(cmd==='parse_links')return args.text.split('\n').map((link,i)=>({link,name:'测试 '+i,host:'test.example',port:443,ip:'10.9.0.2/24',paths:4,fec:true,group:''}))
+        if(cmd==='parse_links')return args.text.split('\n').map((link,i)=>({link,name:'测试 '+i,host:'192.0.2.9',port:443,ip:'10.9.0.2/24',paths:4,fec:true,group:''}))
         if(cmd==='engine'){
           window.calls.push(args.request.op)
           if(args.request.op==='start'){
@@ -47,13 +61,13 @@ const path=require('node:path')
             const s=window.nextStatus;window.nextStatus=null;return s
           }
           if(args.request.op!=='status')running=args.request.op==='start'
-          return {running,secure:running,proxyAddress:proxy&&running?'127.0.0.1:54321':null,up:100,down:900,rtt:42,lan:'网卡 #8 · 发现路由 3/3',paths:[{id:1,active:true,sent:2,received:1,rtt_ms:30}]}
+          return {running,secure:running,proxyAddress:proxy&&running?'127.0.0.1:54321':null,up:100,down:900,rtt:42,minRtt:30,loss:20.23,delivered:15234,recovered:1200,lan:'网卡 #8 · 发现路由 3/3',paths:[{id:1,active:true,sent:2,received:1,rtt_ms:30,loss:0.04,loss_in:0.23},...[2,3,4,5].map(id=>({id,active:id<4,active_in:id<4,dead:id===5,sent:200,received:178,rtt_ms:47,loss:0.015,loss_in:0.19}))]}
         }
         if(cmd==='export_diagnostics')return 'Downloads/Tuboshu-diagnostics-test.txt'
         if(cmd==='speed_test')return 1048576
         throw Error(cmd)
       }}}
-    })
+    },{snapshot:require('../engine/default-policy.json'),version:require('../src-tauri/tauri.conf.json').version})
     p.setDefaultTimeout(4000)
     await p.goto('https://localhost/index.html')
     assert.deepEqual(await p.evaluate(()=>window.titleState),{proxy:false,status:'未连接',helperElevated:null})
@@ -74,7 +88,48 @@ const path=require('node:path')
     await p.locator('#rows button').first().press('Enter')
     await p.waitForSelector('.live')
     assert.deepEqual(await p.evaluate(()=>window.titleState),{proxy:false,status:'已连接',helperElevated:true})
+    assert.equal(await p.evaluate(()=>window.lastStart.preset),true)
+    assert.equal(await p.textContent('#paths'),'42 ms · 3/4 活跃')
+    assert.equal(await p.textContent('#repaired'),'1,200 包')
+    assert.equal(await p.textContent('#status'),'已连接')
+    assert.equal(await p.evaluate(()=>window.trayView.status),'已连接')
+    assert.equal(await p.locator('#status.warn,#power.warn').count(),0)
+    await p.screenshot({path:'.tools/connection-064.png'})
+    await p.click('#pathSummary')
+    assert.equal(await p.textContent('#healthState'),'已连接')
+    assert.match(await p.textContent('#healthMetrics'),/最低 30 ms/)
+    assert.match(await p.textContent('#healthNote'),/5 条路径记录，配置并发 4 路/)
+    assert.equal(await p.locator('#pathData tr').count(),5)
+    assert.equal(await p.locator('#pathData .bad').count(),0)
+    await p.locator('#healthMetrics').getByText('7.88%').waitFor()
+    assert.match(await p.textContent('#pathData'),/23.00%/)
+    await p.click('#chartSwitch button:last-child')
+    await p.click('#chartSwitch button:first-child')
+    await p.setViewportSize({width:720,height:650})
+    await p.waitForSelector('#notice',{state:'hidden'})
+    await p.screenshot({path:'.tools/health-064.png'})
+    await p.locator('#pages button').nth(2).click()
+    await p.fill('#ruleTarget','wx.qq.com');await p.press('#ruleTarget','Enter')
+    await p.locator('#ruleList .matched').waitFor()
+    assert.equal(await p.locator('.matched .ruleValue').textContent(),'qq.com')
+    assert(await p.locator('#ruleList .matched').evaluate(e=>{const box=e.parentNode.getBoundingClientRect(),r=e.getBoundingClientRect();return r.top>=box.top&&r.bottom<=box.bottom}))
+    await p.screenshot({path:'.tools/preset-064.png'})
+    await p.click('#nextRule')
+    assert.match(await p.textContent('#pageNumber'),/^2 /)
+    await p.fill('#ruleFilter','withpersona.com')
+    assert.equal(await p.locator('#ruleList .ruleValue').first().textContent(),'withpersona.com')
+    await p.fill('#ruleFilter','');await p.fill('#ruleTarget','')
+    await p.selectOption('#profileChoice','manual')
+    assert(!await p.isVisible('#ruleGroup'))
+    await p.selectOption('#profileChoice','default')
+    assert(await p.isVisible('#ruleGroup'))
+    await p.selectOption('#ruleProto','udp')
+    assert(await p.isVisible('#rulePort'))
+    await p.selectOption('#ruleProto','')
+    await p.setViewportSize({width:1000,height:714})
+    await p.locator('#pages button').first().click()
     await p.click('#details');assert.match(await p.textContent('#output'),/30 ms/)
+    assert.match(await p.textContent('#output'),/FEC 修复/)
     assert.match(await p.textContent('#output'),/发现路由 3\/3/)
     assert.equal(await power.getAttribute('aria-checked'),'true')
     assert.equal(await power.getAttribute('title'),'关闭')
@@ -343,7 +398,7 @@ const path=require('node:path')
     await power.click();await p.waitForSelector('#power[aria-checked=false]')
     // Groups are views on the same vault. The fixture stays in mock localStorage.
     await p.evaluate(()=>localStorage.setItem('store',JSON.stringify({
-      groups:['工作','备用','家庭订阅','临时','很长的普通分组名称不会挤掉管理按钮','旅行','测试组'],
+      preset:false,groups:['工作','备用','家庭订阅','临时','很长的普通分组名称不会挤掉管理按钮','旅行','测试组'],
       subscriptions:[{group:'家庭订阅',url:'https://example.org/feed',time:Date.now()}],
       nodes:[{name:'未归类',link:'tsubasa://a',id:'0',group:''},
         {name:'工作 1',link:'tsubasa://b',id:'1',group:'工作'},
@@ -447,6 +502,45 @@ const path=require('node:path')
     await tray('stop');await p.waitForSelector('#power[aria-checked=false]')
     assert.equal(await p.evaluate(()=>window.trayView.running),false)
     await p.getByRole('button',{name:'设置',exact:true}).click()
+    await p.locator('#settingNav').getByText('窗口与托盘').click()
+    await p.locator('#settingNav').getByText('软件更新').click()
+    assert.equal(await p.textContent('#appVersion'),'v'+require('../src-tauri/tauri.conf.json').version)
+    assert.equal(await p.evaluate(()=>window.onlineChecks),1)
+    await p.uncheck('#autoUpdate')
+    await p.waitForFunction(()=>!JSON.parse(localStorage.getItem('store')).autoUpdate)
+    await p.reload()
+    await p.waitForFunction(()=>window.trayView?.ready)
+    await p.locator('#pages button').last().click()
+    await p.locator('#settingNav').getByText('软件更新').click()
+    await p.waitForFunction(()=>Math.abs(document.querySelector('#settingScroll').scrollTop-document.querySelector('#updates').offsetTop)<2)
+    assert.equal(await currentSection(),'软件更新')
+    assert.equal(await p.evaluate(()=>window.onlineChecks),undefined)
+    await p.evaluate(()=>window.downloadError=true)
+    await p.click('#updateAction')
+    assert.match(await p.textContent('#updateStatus'),/校验失败/)
+    assert(!await p.isVisible('#updateReady'))
+    await p.evaluate(()=>{window.downloadError=false;window.available=true})
+    await p.click('#updateAction')
+    await p.waitForSelector('#updateReady')
+    assert.match(await p.textContent('#updateStatus'),/0\.7\.0/)
+    await p.check('#autoUpdate')
+    await p.waitForFunction(()=>JSON.parse(localStorage.getItem('store')).autoUpdate===true)
+    await p.screenshot({path:'.tools/update-063.png'})
+    await p.click('#updateReady')
+    await p.click('#cancel')
+    assert(!await p.evaluate(()=>window.updateRequest))
+    await p.click('#updateAction')
+    await p.click('#ok')
+    await p.locator('#error').getByText(/未取得更新权限/).waitFor()
+    assert.equal(await p.evaluate(()=>window.updateRequest),'0.7.0')
+    await p.click('#cancel')
+    assert(await p.isVisible('#updateReady'))
+    await p.evaluate(()=>window.invalidated=true)
+    await p.click('#updateReady')
+    await p.click('#ok')
+    await p.waitForSelector('#updateReady',{state:'hidden'})
+    assert.equal(await p.textContent('#updateAction'),'检查更新')
+    assert.equal(await p.locator('#modal').isVisible(),false)
     await p.locator('#settingNav').getByText('窗口与托盘').click()
     await p.uncheck('#trayCheck')
     assert.equal((await store()).hideOnClose,false)

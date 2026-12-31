@@ -6,9 +6,9 @@ Unicode true
 !ifndef SUFFIX
 !define SUFFIX ""
 !endif
-!define SRC "..\dist\Tuboshu-${VERSION}${SUFFIX}-win-x64"
+!define SRC "..\dist\v${VERSION}\Tuboshu-${VERSION}${SUFFIX}-win-x64"
 Name "Tuboshu ${VERSION}"
-OutFile "..\dist\Tuboshu-${VERSION}${SUFFIX}-setup-x64.exe"
+OutFile "..\dist\v${VERSION}\Tuboshu-${VERSION}${SUFFIX}-setup-x64.exe"
 RequestExecutionLevel admin
 InstallDir "$PROGRAMFILES64\Tuboshu"
 SetCompressor /SOLID lzma
@@ -51,6 +51,7 @@ Section "Tuboshu"
   SetOutPath "$INSTDIR\licenses"
   File "${SRC}\licenses\LICENSE"
   File "${SRC}\licenses\NOTICE"
+  File "${SRC}\licenses\DEFAULT-RULES-NOTICE.txt"
 !ifdef WITH_SING_BOX
   File "${SRC}\licenses\sing-box-LICENSE"
 !endif
@@ -71,6 +72,7 @@ Section "Uninstall"
   SetShellVarContext all
   StrCpy $INSTDIR "$PROGRAMFILES64\Tuboshu"
   Delete "$INSTDIR\Tuboshu.exe"
+  Delete "$INSTDIR\Tuboshu.previous"
   Delete "$INSTDIR\WebView2Loader.dll"
   Delete "$INSTDIR\README.md"
 !ifdef WITH_SING_BOX
@@ -80,6 +82,7 @@ Section "Uninstall"
 !endif
   Delete "$INSTDIR\licenses\LICENSE"
   Delete "$INSTDIR\licenses\NOTICE"
+  Delete "$INSTDIR\licenses\DEFAULT-RULES-NOTICE.txt"
   Delete "$INSTDIR\licenses\THIRD-PARTY-LICENSES.txt"
   RMDir "$INSTDIR\licenses"
   Delete "$SMPROGRAMS\Tuboshu.lnk"

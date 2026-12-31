@@ -132,6 +132,9 @@ pub fn test_rule(
     direct: Vec<String>,
     mode: String,
     ai: bool,
+    preset: Option<bool>,
+    protocol: Option<String>,
+    port: Option<u16>,
 ) -> Result<Value> {
     let name = target(&input)?;
     let ip = name.parse::<IpAddr>().ok();
@@ -155,9 +158,23 @@ pub fn test_rule(
             value["legacy"] = json!(d)
         }
     }
+    if preset == Some(true) && value["index"].is_null() && value["legacy"].is_null() {
+        if let Some(hit) = crate::preset::lookup(&name, ip, protocol.as_deref().unwrap_or(""), port)
+        {
+            value["action"] = hit["action"].clone();
+            value["reason"] = hit["reason"].clone();
+            value["builtin"] = hit;
+        }
+    }
     if ai || mode != "strict" {
         value["preview"] = json!({"action":value["action"],"reason":value["reason"]});
-        let (action, why) = if ai && ip.is_some_and(|addr| addr.is_ipv6()) {
+        let (action, why) = if ai
+            && (protocol.as_deref() == Some("stun")
+                || protocol.as_deref() == Some("udp")
+                    && matches!(port, Some(3478 | 5349 | 19302..=19309)))
+        {
+            ("reject", "AI 模式 · STUN 防护")
+        } else if ai && ip.is_some_and(|addr| addr.is_ipv6()) {
             ("reject", "AI 模式 · IPv6")
         } else if ai {
             ("proxy", "AI 模式 · 暂停自定义分流")
@@ -189,6 +206,9 @@ mod tests {
             vec!["my.example".into()],
             "strict".into(),
             false,
+            None,
+            None,
+            None,
         )
         .unwrap()
     }
@@ -216,6 +236,38 @@ mod tests {
         assert!(target("https://token@example.org").is_err());
     }
     #[test]
+    fn built_in_order() {
+        let run = |rules: Vec<Rule>, direct: Vec<String>, mode: &str| {
+            test_rule(
+                "https://wx.qq.com/".into(),
+                rules,
+                direct,
+                mode.into(),
+                false,
+                Some(true),
+                None,
+                None,
+            )
+            .unwrap()
+        };
+        assert_eq!(run(vec![], vec![], "strict")["builtin"]["value"], "qq.com");
+        assert_eq!(
+            run(
+                vec![rule("domain", "wx.qq.com", "reject")],
+                vec![],
+                "strict"
+            )["action"],
+            "reject"
+        );
+        assert_eq!(
+            run(vec![], vec!["qq.com".into()], "strict")["legacy"],
+            "qq.com"
+        );
+        let g = run(vec![], vec![], "global");
+        assert_eq!(g["action"], "proxy");
+        assert_eq!(g["preview"]["action"], "direct");
+    }
+    #[test]
     fn ip_matching_and_overrides() {
         let rs = [
             rule("cidr", "192.0.2.100/24", "reject"),
@@ -232,6 +284,9 @@ mod tests {
             vec![],
             "global".into(),
             true,
+            None,
+            None,
+            None,
         )
         .unwrap();
         assert_eq!(v["action"], "reject");

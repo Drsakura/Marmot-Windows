@@ -4,17 +4,40 @@
 
 采用 Tauri 2 和 Rust，内置 Yamabiko 310.34（Wire v2）及 Wintun。仅供非商业用途。
 
-## 下载 v0.6.2
+## 下载 v0.6.3
 
 | Windows 10 / 11 x64 | 使用方式 |
 | --- | --- |
-| [安装版 EXE](https://github.com/Drsakura/Marmot-Windows/releases/download/v0.6.2/Tuboshu-0.6.2-setup-x64.exe) | 安装后从开始菜单打开 Tuboshu |
-| [便携版 ZIP](https://github.com/Drsakura/Marmot-Windows/releases/download/v0.6.2/Tuboshu-0.6.2-win-x64.zip) | 完整解压后运行 Tuboshu.exe |
-| [SHA-256 校验文件](https://github.com/Drsakura/Marmot-Windows/releases/download/v0.6.2/Tuboshu-0.6.2-SHA256SUMS.txt) | 可用 PowerShell 的 `Get-FileHash` 核对下载文件 |
+| [安装版 EXE](https://github.com/Drsakura/Marmot-Windows/releases/download/v0.6.3/Tuboshu-0.6.3-setup-x64.exe) | 安装后从开始菜单打开 Tuboshu |
+| [便携版 ZIP](https://github.com/Drsakura/Marmot-Windows/releases/download/v0.6.3/Tuboshu-0.6.3-win-x64.zip) | 完整解压后运行 Tuboshu.exe |
+| [SHA-256 校验文件](https://github.com/Drsakura/Marmot-Windows/releases/download/v0.6.3/Tuboshu-0.6.3-SHA256SUMS.txt) | 可用 PowerShell 的 `Get-FileHash` 核对下载文件 |
 
-**可选组件**　普通 Tsubasa 连接可直接使用。要用 HY2、VLESS 等其他协议、AI 模式或自定义分流，请下载 [sing-box 1.14.11 Windows x64 官方压缩包](https://github.com/SagerNet/sing-box/releases/download/v1.14.11/sing-box-1.14.11-windows-amd64.zip)，将其中的 `sing-box.exe` 和 `libcronet.dll` 解压到 `Tuboshu.exe` 同一目录。正式版不含这两个文件。
+**首次连接**　正式版内置 Yamabiko 和 Wintun。只使用原生 Tsubasa 时，可在「配置」选择「仅自定义」并保持自定义规则为空。要用默认配置、HY2、VLESS 等其他协议、AI 模式或自定义规则，请下载 [sing-box 1.14.11 Windows x64 官方压缩包](https://github.com/SagerNet/sing-box/releases/download/v1.14.11/sing-box-1.14.11-windows-amd64.zip)，将其中的 `sing-box.exe` 和 `libcronet.dll` 解压到 `Tuboshu.exe` 同一目录。正式版不含这两个文件。
 
-## v0.6.2 使用指南
+## v0.6.3 正式版
+
+### 重启更新
+
+- v0.6.2 及更早正式版需要先手动升级一次。请从托盘选择「关闭并退出」，再安装新版或解压新版便携包。之后，安装版和便携版都可以在「设置 → 软件更新」检查新版，默认在启动时和每 12 小时向 GitHub 查询正式版。关闭自动检查后仍可手动检查。请求使用 Windows 自带 curl 的网络环境，可能不经过系统代理。
+- 下载并校验完成后，右上角出现「重启更新」。点「稍后」可以继续使用当前连接，已验证的更新会缓存在本机。确认更新会保存数据、退出当前会话、重新打开客户端。重启后请手动连接。关闭窗口到托盘不会安装更新。
+- 更新会验证发布签名、版本和 SHA-256，只替换本机同一目录的 `Tuboshu.exe`。主程序包含界面、规则快照、Yamabiko 和 Wintun。节点库、用户设置、独立的 sing-box 和其他外部文件不随之替换。保留原程序名，安装到 Program Files 时需用同一账户批准 UAC。
+- 上一版程序保存在同目录的 `Tuboshu.previous`。若新版不能打开，退出程序后可将当前 EXE 改名留存，再将备份改名为 `Tuboshu.exe`。程序版本以客户端「关于」显示为准。
+
+### 网络诊断
+
+- 连接页的「97 ms · 3/4 活跃」表示当前往返延迟为 97 毫秒，配置并发 4 路，其中 3 路在发送。核心会动态选择发送路径，接收和发送也可以走不同路径。点这行可查看所有路径记录。只有全部路径中断或已建立的会话断开时才提示「链路中断」。
+- 打开「网络诊断」查看最近一次连接的往返延迟、原始丢包估计、已交付和 FEC 修复包数。趋势保留最近 30 分钟，鼠标悬停查看时间与读数。中断区间标红。切换节点或手动重新连接会开启新的记录。
+- 修复占比为已交付包中由 FEC 恢复的比例，曲线显示相邻采样的增量比例。原始丢包是接收端核心的滚动估算，不能据此推算最终业务损失。仅多路径时可能提供分路径双向丢包和最短往返时间。纯 sing-box 节点没有 Yamabiko 的 FEC 计数。缺失指标会显示「—」。
+- 在「设置 → 连接日志」可选启用自动重连，默认关闭。仅对 Tsubasa 生效，AI 模式停用。全路径中断且无交付进展约 15 秒后，客户端向 speed.cloudflare.com 请求 1 字节，确认访问失败且中断持续 30 秒后重启原节点。后续等待 60、120 秒，每次手动连接最多自动重连三次。接管切换期间可能短暂直连。单次本机状态读取超时、高丢包读数或仅部分路径失效均不会触发重启。
+- 导出文件按本次程序运行分配匿名节点序号，记录启动时间、FEC 计数、路径双向丢包和物理默认路由变化标记。不会导出网关地址或节点链接。网卡和网关都相同的换网可能识别不到。
+
+### 默认配置
+
+- 新用户默认使用内置分流配置。旧库已有自定义规则或直连白名单的，首次升级保留原策略，可手动选「默认配置」。默认配置依赖 sing-box 1.14.11，安装方式见上方「首次连接」。
+- 在「配置 → 默认规则」按分类浏览、搜索和翻页。测试支持域名、网址、IP，以及指定 UDP 端口或 STUN 流量。可定位命中条件、添加独立覆盖项。测试按地址做本地推演，不实际访问目标。协议识别和 DNS 接管只在 TUN 中使用，系统代理仅处理进入本地 HTTP 代理的流量。
+- 默认规则为离线快照，见 [规则来源及许可](engine/DEFAULT-RULES-NOTICE.txt)。更新数据时用对应的 sing-box rule-set decompile 解出 7 份同名 JSON，然后运行 `node tools/default-policy.cjs <路由配置文件> <规则集目录>`。国内域名使用阿里 DoH，未匹配域名经代理使用远端 DoH，配置使用 IPv4 DNS 策略。已有 AI 模式仍单独使用全局保护策略。
+
+## 使用指南
 
 ### 窗口与托盘
 
@@ -40,8 +63,8 @@
 
 1. 进入「配置」，输入域名、HTTP(S) 网址、IPv4 或 IPv6，回车查看命中项。也可以从连接日志右键「测试分流规则」。测试在本机完成，不请求目标或解析 DNS。域名仅匹配域名条件，IP 仅匹配网段。实际流量还受嗅探结果、DNS 映射、系统例外和应用是否使用代理影响。
 2. 「编辑命中规则」修改原有范围。「仅此域名」或「仅此 IP」可快速设为代理、直连或拒绝，自动置顶。单 IP 使用 /32 或 /128。原有后缀、关键词或大网段仍适用于其他地址。
-3. 连接页选择「规则 → 自定义分流」。自定义规则最多 500 条，按启用顺序取第一条命中，之后匹配旧版直连白名单，未命中走代理。勾选可启停，箭头调整顺序。编辑旧白名单条目会将其转为自定义规则。「设置」仍支持批量管理白名单。
-4. 修改保存在本机节点库中，重连后应用，编辑不会中断当前连接。全局、AI 和智能模式下仅预览自定义分流。启用自定义规则时，TUN 和系统代理均使用 sing-box 路由，Tsubasa 通过本机 Yamabiko 转发，此时 Tsubasa 的 TUN 需要 IPv4 服务器。仅有旧版白名单时保留原处理路径。
+3. 连接页选择「规则」。自定义规则最多 500 条，按启用顺序取第一条命中，之后匹配旧版直连白名单，再匹配已启用的默认规则。未命中走代理。勾选可启停，箭头调整顺序。编辑旧白名单条目会将其转为自定义规则。「设置」仍支持批量管理白名单。
+4. 修改保存在本机节点库中，重连后应用，编辑不会中断当前连接。全局、AI 和智能模式下仅预览自定义分流。启用默认配置或自定义规则时，TUN 和系统代理均使用 sing-box 路由，Tsubasa 通过本机 Yamabiko 转发，此时 Tsubasa 的 TUN 需要 IPv4 服务器。仅有旧版白名单时保留原处理路径。
 
 ### TUN 与 AI 模式
 
@@ -128,13 +151,19 @@
 - 连接前切换分流。默认「自定义分流」关闭国家网段自动直连和域名自动判断，直连清单在设置中填写。清单默认空，未内置外部规则库。「官方智能分流」采用 cn 和自动 DNS 判断。「全局」不加载直连清单。系统例外路由、局域网、共享 IP 以及应用自带 DNS 都可能影响最终结果。
 - 节点库与用量保存在当前账户的本地应用数据目录（通常为 %LOCALAPPDATA%\com.iswayne.tuboshu\profiles.dpapi），由 Windows DPAPI 保护。运行时在会话目录内写入明文 TOML 或 JSON，TUN 使用受限的 ProgramData 目录，系统代理使用当前账户应用数据目录。正常停止时清理，异常终止可能残留。Yamabiko 的控制接口为本机 Unix socket。
 - 用量按本地日期累加核心上报的字节数，约每 10 秒保存一次，异常退出可能损失末尾样本。RTT 与链路详情仅在连接后显示，取决于核心上报。10M 测速由系统 curl 请求 Cloudflare 的 10,000,000 字节测试文件，按当前路由计速，不能证明特定出口。
-- 首版没有托盘、自动更新、热切换、断线保护、自动回退及批量离线测速。使用前请先在非敏感环境验证连接、路由和退出恢复。
+- 暂无热切换、断线保护、自动回退及批量离线测速。使用前请先在非敏感环境验证连接、路由和退出恢复。
 
 ## 从源代码构建
 
 ui 是本地网页界面，无需 npm 构建。src-tauri 是主程序与同一程序的 --helper 模式。engine 保存上游原始文件，构建脚本校验核心与 DLL 的 SHA-256 并将它们编入程序。
 
 请使用 PowerShell 7、稳定 Rust MSVC 工具链、Visual Studio C++ Build Tools、Windows SDK 和 WebView2 Runtime。运行 `./build.ps1 -Test` 构建便携版并执行 Rust 测试。运行测试需要允许本地命名管道及 Unix socket。`node tests/ui.cjs` 需要 Playwright 与 Edge，测试只模拟 IPC。首次运行 UI 测试前请创建 `.tools` 目录，用于保存截图。
+
+### 发布带签名的更新
+
+发布机使用 PowerShell 7 执行 `./build.ps1 -Test -Installer -SignUpdate`。每次构建的文件按版本保存在 `dist/vX.Y.Z/`。本地测试不占用下一正式版本号。先创建与应用版本一致的 `vX.Y.Z` 草稿，上传安装包、便携包、校验文件、`Tuboshu-update-x64.json` 和 `Tuboshu-X.Y.Z-update-x64.bin`，确认附件齐全后再设为最新正式版。更新器只读取本仓库的最新正式版。相同版本不会重复安装。不要上传 `-local` 构建或签名私钥。
+
+更新签名独立于 Windows Authenticode。仓库仅含 `src-tauri/update-public.bin` 公钥。签名私钥由发布机当前 Windows 用户的 DPAPI 保护。发行者要在迁移或重装前做好安全备份，单独复制加密文件不能保证能在另一台电脑上解密。更换公钥需要通过旧密钥签发过渡版。独立分支使用自己的密钥时也应调整更新源。
 
 用 PowerShell 7 运行 `./build.ps1 -Test -Installer` 可同时生成便携包、安装包和校验文件，需安装 NSIS 3.11 并将 makensis.exe 加入 PATH。用 `node tests/ledger.mjs` 检查用量汇总。内置 cn-v4.bin 由 `node tools/cn-networks.cjs networks.gz` 从对应版本 Yamabiko 的 internal/countries/networks.gz 抽取，沿用上游声明和许可。
 

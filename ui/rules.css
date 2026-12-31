@@ -45,3 +45,28 @@
 .ruleEnd strong{color:var(--blue)}
 .ruleEnd small{margin-left:auto}
 @media(max-width:830px){#ruleResult{display:block}.ruleQuick{margin-top:8px}.ruleQuick small{margin-left:0}}
+
+.ruleTools .switch{display:flex;width:auto;flex:none}
+.ruleTools .switch button{padding:5px 10px}
+.ruleHeading h2{white-space:nowrap}
+#ruleGroup{max-width:132px}
+#rulePort{width:84px}
+#presetInfo{color:var(--mut);margin-bottom:6px;font-size:12px}
+#presetPager{display:flex;justify-content:center;align-items:center;gap:12px;font-variant-numeric:tabular-nums;color:var(--mut)}
+#presetPager button:enabled{color:var(--blue)}
+#ruleList .presetRow,#ruleLabels.presetRow{grid-template-columns:110px 84px minmax(0,1fr) 65px 60px}
+.presetRow>*:first-child{justify-self:start}
+#ruleList .presetRow .ruleOps button{color:var(--blue)}
+.ruleHeading{gap:6px}
+.ruleHeading #ruleEnable{margin-left:auto}
+.ruleTools{flex-wrap:wrap}
+.ruleTools small{white-space:nowrap}
+.ruleWrap{min-height:530px}
+@media(max-width:860px){
+  .ruleTools{gap:5px}
+  #ruleFilter{width:145px}
+  .ruleHeading #ruleMode{max-width:220px}
+  .ruleHeading h2{font-size:16px}
+  #ruleTest{gap:6px;padding:10px}
+  #ruleTest button{padding-inline:12px}
+}

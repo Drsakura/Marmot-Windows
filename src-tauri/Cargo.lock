@@ -3256,7 +3256,7 @@ checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
 name = "tuboshu"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "ipnet",
  "base64 0.21.7",
@@ -3264,6 +3264,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "regex",
  "serde",
  "serde_json",
  "sha2 0.10.9",

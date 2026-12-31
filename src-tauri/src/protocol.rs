@@ -683,6 +683,18 @@ mod tests {
             session.set_policy(&rules, Some(19000)).unwrap();
             let http = session.config(link, "strict", &[], false, true).unwrap();
             let mut configs = vec![cfg.to_string(), http.to_string()];
+            if !singbox::supports(link) {
+                session.preset = true;
+                for port in [None, Some(19000)] {
+                    session.set_policy(&rules, port).unwrap();
+                    let p = session
+                        .config(link, "strict", &["company.example".into()], false, true)
+                        .unwrap();
+                    assert_eq!(p["route"]["final"], "proxy");
+                    assert_eq!(p["dns"]["strategy"], "ipv4_only");
+                    configs.push(p.to_string());
+                }
+            }
             if singbox::supports(link) {
                 configs.push(singbox::config(link, "global", &[], 19000).unwrap())
             }

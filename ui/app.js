@@ -1,4 +1,5 @@
 import {unassigned,viewName,viewFor,destination,inView,targets,checkName,importNodes,planFeed} from './groups.js'
+import {diagnosticPage,activity,pathState} from './health.js'
 import {setupRules} from './rules.js'
 import {moreNodes,isNodeLink,isSubscription} from './protocols.js'
 import {meter,setupUsage} from './usage.js'
@@ -9,7 +10,8 @@ const invoke = (name,args) => window.__TAURI__.core.invoke(name,args)
 const engine = (op,args={}) => invoke('engine',{request:{op,...args}})
 const el = (tag,text,cls='') => Object.assign(document.createElement(tag),{textContent:text,className:cls})
 const button = (text,onclick) => Object.assign(el('button',text),{onclick})
-const blank = {nodes:[],groups:[],subscriptions:[],direct:[],rules:[],mode:'strict',policy:'strict',height:190,usage:[],book:[],details:true,lan:true,proxy:false,live:true,ai:false,hideOnClose:true}
+const health=diagnosticPage($,el), monitor=health.m
+const blank = {autoUpdate:true,preset:true,autoHeal:false,nodes:[],groups:[],subscriptions:[],direct:[],rules:[],mode:'strict',policy:'strict',height:190,usage:[],book:[],details:true,lan:true,proxy:false,live:true,ai:false,hideOnClose:true}
 let db=structuredClone(blank),ready=false,group='',selected='',running='',secure=false
 let busy=false,polling=false,detail=false,testing=false,last=null,stats={},started=0,attempt=0
 let noticeTimer,saveQueue=Promise.resolve(),lines=[]
@@ -24,7 +26,7 @@ const lastUpdate=sub=>sub.time?'上次更新 '+new Date(sub.time).toLocaleString
 const external=n=>!!n?.protocol&&n.protocol!=='Tsubasa'
 const policyFor=n=>external(n)&&db.policy==='smart'?'strict':db.policy
 const modeFor=n=>db.ai||db.mode==='global'?'global':policyFor(n)
-const usesRules=n=>modeFor(n)==='strict'&&db.rules.some(r=>r.enabled)
+const usesRules=n=>modeFor(n)==='strict'&&(db.preset||db.rules.some(r=>r.enabled))
 const description=n=>external(n)?[n.protocol,n.transport,n.tls==='无'?'无 TLS':n.tls].join(' · '):'UDP · '+n.paths+' 路 · FEC '+(n.fec?'开':'关')
 const fmt = n => {
   let i=0
@@ -119,10 +121,13 @@ function output(){
   if(!secure){area.textContent='暂无活动链路';return}
   function add(values){const row=el('div','','detail');row.append(...values.map(v=>el('span',v)));area.append(row)}
   add(['链路','状态','最低 RTT','已发包','已收包'])
-  for(const p of stats.paths||[])add([p.id,p.dead?'中断':p.active?'活跃':'空闲',p.rtt_ms+' ms',p.sent,p.received])
+  for(const p of stats.paths||[])add([p.id,pathState(p),p.rtt_ms>0?p.rtt_ms+' ms':'—',p.sent,p.received])
   if(external(node(running)))area.replaceChildren(el('div',description(node(running))+' · 远端按需连接，无独立链路指标'))
   else if(!stats.paths?.length)area.append('核心暂未报告独立路径指标')
   if(stats.lan)area.append(el('div','局域网发现　'+stats.lan))
+  if(Number.isFinite(stats.recovered)&&Number.isFinite(stats.delivered)){
+    area.append(el('div','FEC 修复 '+stats.recovered.toLocaleString()+' 包　已交付 '+stats.delivered.toLocaleString()+' 包　·　详见网络诊断'))
+  }
   area.append(el('div','本次连接　↑ '+fmt(stats.up||0)+'　↓ '+fmt(stats.down||0)))
 }
 function syncTray(status){
@@ -206,7 +211,7 @@ function panel(){
   $('power').disabled=busy||!n||!ready
   $('power').title=busy?'处理中…':running?'关闭':n?'启动':'请先选择节点'
   $('power').setAttribute('aria-checked',String(!!running))
-  const status=busy?'处理中':missed?'状态未知':stats.detached?'代理已变更':secure?(external(n)?(db.proxy?'代理就绪':'TUN 就绪'):'已连接'):running?(external(n)?'启动中':hadSession?'重连中':'握手中'):'未连接'
+  const status=busy?'处理中':missed?'状态未知':stats.detached?'代理已变更':running&&monitor.alarm?monitor.alarm:secure?(external(n)?(db.proxy?'代理就绪':'TUN 就绪'):'已连接'):running?(external(n)?'启动中':hadSession?'重连中':'握手中'):'未连接'
   syncTray(status)
   const titleKey=[db.proxy,status,helperElevated].join('|')
   if(lastTitle!==titleKey){
@@ -216,7 +221,10 @@ function panel(){
     })
   }
   if($('status').textContent!==status)$('status').textContent=status
-  $('status').classList.toggle('ok',secure&&!missed&&!stats.detached)
+  $('status').classList.toggle('ok',secure&&!missed&&!stats.detached&&!monitor.alarm)
+  for(const id of ['status','power'])$(id).classList.toggle('warn',!!running&&!!monitor.alarm&&!missed)
+  $('autoHeal').disabled=!ready||busy||db.ai
+  $('policy').options[0].textContent=db.preset?'默认配置':'自定义分流'
   $('foot').textContent=running?n.name+' · '+status:status
   $('address').textContent=db.proxy?(stats.proxyAddress||'—'):(stats.tunAddress||(external(n)||db.ai||custom?'—':n?.ip||'—'))
   $('inboundLabel').textContent=db.proxy?'系统代理':'TUN 模式'
@@ -227,9 +235,13 @@ function panel(){
     $(id).classList.toggle('active',on);$(id).setAttribute('aria-pressed',String(on))
     $(id).disabled=!!running||busy||!ready||db.ai
   }
-  $('paths').textContent=secure?(stats.paths?.length?stats.paths.filter(p=>p.active&&!p.dead).length+' / '+n.paths:n.paths===1?'1 / 1':'—'):'—'
-  $('loss').textContent=secure&&Number.isFinite(stats.loss)?stats.loss.toFixed(2)+'%':'—'
-  $('test').disabled=!secure||busy||testing||!!missed||!!stats.detached
+  const native=n&&!external(n),live=native&&secure&&!missed&&!monitor.alarm
+  const count=live&&activity(stats,n)
+  $('pathSummary').hidden=!native
+  $('paths').textContent=[live&&stats.rtt>0&&Math.round(stats.rtt)+' ms',count&&count+' 活跃'].filter(Boolean).join(' · ')||'—'
+  $('repairRow').hidden=!native||n.fec===false
+  $('repaired').textContent=live&&Number.isFinite(stats.recovered)?stats.recovered.toLocaleString('zh-CN')+' 包':'—'
+  $('test').disabled=monitor.alarm==='链路中断'||!secure||busy||testing||!!missed||!!stats.detached
   $('test').textContent=testing?'测速中…':'10M 测速'
   const global=modeFor(n)==='global'
   $('policy').value=policyFor(n)
@@ -239,7 +251,7 @@ function panel(){
   $('policy').disabled=global||busy||!!running
   for(const id of ['rules','global'])$(id).disabled=busy||!!running||!ready||db.ai
   $('saveRules').disabled=busy||!!running||!ready
-  $('modeInfo').textContent=running?'关闭后可更改分流模式':global?'默认流量经过隧道':policyFor(n)==='strict'?'自定义 '+db.rules.filter(r=>r.enabled).length+' 条 · 白名单 '+db.direct.length+' 条':'国内 IPv4 直连，自动判断域名'
+  $('modeInfo').textContent=running?'关闭后可更改分流模式':global?'默认流量经过隧道':policyFor(n)==='strict'?(db.preset?'默认配置 · ':'')+'自定义 '+db.rules.filter(r=>r.enabled).length+' 条 · 白名单 '+db.direct.length+' 条':'国内 IPv4 直连，自动判断域名'
   if(db.proxy&&global)$('modeInfo').textContent='仅代理遵循系统设置的应用'
   $('clearHistory').disabled=!!running||busy||!ready
   $('restoreProxy').disabled=!!running||busy||!ready
@@ -542,7 +554,7 @@ function modal(title,caption,hint,action,value='',links=''){
   $(caption?'value':hint?'links':'cancel').focus()
 }
 $('modal').oncancel=e=>{if($('ok').disabled)e.preventDefault()}
-$('modal').onclose=()=>{$('links').value='';$('extra').replaceChildren();$('modal').querySelector('form').onsubmit=null}
+$('modal').onclose=()=>{$('links').oninput=null;$('links').value='';$('extra').replaceChildren();$('modal').querySelector('form').onsubmit=null}
 $('cancel').onclick=()=>$('modal').close()
 function confirmAction(title,action){modal(title,'','',action)}
 function editGroup(old=''){
@@ -576,6 +588,22 @@ function edit(n){
     if(n.link!==parsed[0].link){delete n.delay;delete n.speed}
     Object.assign(n,parsed[0],{name,group:n.group})
   },n.name,n.link)
+  if(!external(n)){
+    const fec=input($('extra'),'FEC 前向纠错','',['开启','关闭'])
+    fec.value=n.fec===false?'关闭':'开启'
+    fec.onchange=()=>{
+      try{
+        const u=new URL($('links').value.trim())
+        if(u.protocol!=='tsubasa:')throw Error()
+        u.searchParams.set('fec',String(fec.value==='开启'))
+        $('links').value=u.href
+      }catch{$('error').textContent='请先填入有效的 Tsubasa 链接'}
+    }
+    $('links').oninput=()=>{
+      try{const u=new URL($('links').value.trim());fec.value=u.searchParams.get('fec')==='false'?'关闭':'开启';fec.disabled=u.protocol!=='tsubasa:'}
+      catch{fec.disabled=true}
+    }
+  }
 }
 function targetPicker(){
   const choices=targets(db).map(viewFor)
@@ -743,7 +771,8 @@ document.addEventListener('paste',async e=>{
   await pasteNodes(text)
 })
 
-function reset(){
+function reset(again=false){
+  if(!again){monitor.endSession(Date.now());health.render()}
   helperElevated=null
   missed=0;waitNotice=0;waiting='';hadSession=false;lastFault=''
   sessionPolicy=null;running='';secure=false;last=null;stats={};rates();meter.reset();usage()
@@ -767,12 +796,12 @@ async function disconnect(reason='手动关闭'){
   catch(e){log(e);notify(e)}
   finally{reset();busy=false;save();draw()}
 }
-async function connect(id,confirmed=false){
+async function connect(id,confirmed=false,again=false){
   const n=node(id)
-  if(!ready||busy||quitting||!n||running===id)return
+  if(!ready||busy||quitting||!n||running===id&&!again)return
   if(testing){notify('测速中，请稍后切换');return}
   if(db.ai&&external(n)&&n.tls==='无'){notify('AI 模式需要使用 TLS 或 Reality 的节点');return}
-  if((db.ai||usesRules(n)&&!db.proxy)&&!external(n)&&!/^\d+\.\d+\.\d+\.\d+$/.test(n.host)){notify('AI 模式和自定义 TUN 分流需要 IPv4 地址的 Tsubasa 节点');return}
+  if(!again&&(db.ai||usesRules(n)&&!db.proxy)&&!external(n)&&!/^\d+\.\d+\.\d+\.\d+$/.test(n.host)){notify('AI 模式和自定义 TUN 分流需要 IPv4 地址的 Tsubasa 节点');return}
   if(external(n)&&n.tls==='无'&&!confirmed){
     confirmAction('此节点未启用 TLS，连接内容可能暴露。'+(db.proxy&&!running?'将启用 Windows 系统代理，断开时尝试恢复。':'')+'继续连接？',()=>connect(id,true))
     return
@@ -781,21 +810,24 @@ async function connect(id,confirmed=false){
     confirmAction('启用系统代理？'+(external(n)?'本地端口就绪后':'握手成功后')+'会替换当前 Windows 代理，可能影响其他客户端。断开时尝试恢复原设置。',()=>connect(id,true))
     return
   }
-  if(external(n)||db.ai||usesRules(n)){
+  const request=again?sessionPolicy.request:{link:n.link,mode:modeFor(n),preset:modeFor(n)==='strict'&&db.preset,rules:usesRules(n)?structuredClone(db.rules):[],direct:db.ai?[]:[...db.direct],lan:db.lan,details:db.details,proxy:db.proxy,live:db.live,ai:db.ai}
+  if(external(n)||db.ai||request.preset||request.rules.some(r=>r.enabled)){
     busy=true;panel()
-    try{await invoke('check_core')}catch(e){notify(e);log(e);return}finally{busy=false;panel()}
+    try{await invoke('check_core')}catch(e){const msg=String(e)+(request.preset?'。默认配置需要 sing-box，可在配置页改用「仅自定义」。':'');notify(msg);log(msg);return}finally{busy=false;panel()}
   }
   if(quitting)return
   busy=true;attempt++;panel()
-  log((running?'切换节点，等待原核心退出':db.proxy?'准备系统代理':'请求 TUN 权限')+' · '+n.name)
+  log(again?'链路持续中断，正在重新连接原节点':(running?'切换节点，等待原核心退出':db.proxy?'准备系统代理':'请求 TUN 权限')+' · '+n.name)
   try{
     await finalSample()
     if(quitting)return
     if(running)save()
-    recording=db.details
-    const startedCore=await engine('start',{link:n.link,mode:modeFor(n),rules:usesRules(n)?db.rules:[],direct:db.ai?[]:db.direct,lan:db.lan,details:recording,proxy:db.proxy,live:db.live,ai:db.ai})
-    reset();running=id
-    sessionPolicy={custom:usesRules(n),rules:structuredClone(db.rules),direct:[...db.direct]}
+    recording=request.details
+    const startedCore=await engine('start',request)
+    reset(again);running=id
+    monitor.start({name:n.name,protocol:n.protocol,fec:n.fec,paths:n.paths},Date.now(),again)
+    health.render()
+    sessionPolicy={request,custom:request.preset||request.rules.some(r=>r.enabled),rules:request.rules,direct:request.direct,preset:request.preset}
     helperElevated=startedCore.helperElevated??null;started=Date.now()
     log('核心已启动 · '+description(n)+' · '+(db.proxy?'系统代理':'TUN')+(db.ai?' · AI 模式':'')+(external(n)?(db.proxy?' · 等待本地端口':' · 等待网卡'):' · 等待握手'))
   }catch(e){
@@ -817,6 +849,7 @@ async function tick(){
       notify(why);reset();save();draw();return
     }
     if(s.warning){
+      monitor.gap();health.render()
       missed=s.failures||missed+1
       if(missed<=3||missed%10===0)log(s.warning+' · '+s.statusMs+' ms · 第 '+missed+' 次 · 保留核心并重试')
       rates();panel();return
@@ -827,6 +860,10 @@ async function tick(){
     if(s.proxyAddress&&!stats.proxyAddress)log('已接管系统代理 · HTTP '+s.proxyAddress)
     if(s.gapMs>8000)log('状态采样间隔 '+Math.round(s.gapMs/1000)+' 秒 · 请检查休眠或调度延迟')
     stats=s
+    const lastAlarm=monitor.alarm
+    monitor.sample(s,Date.now())
+    if(lastAlarm!==monitor.alarm)log(monitor.alarm||(s.secure?'链路恢复':'等待重新握手'))
+    health.render()
     if(secure!==s.secure){
       secure=s.secure
       if(!secure){started=Date.now();waitNotice=0;rates()}
@@ -847,10 +884,17 @@ async function tick(){
     }
     panel()
     if(detail)output()
+    if(db.autoHeal&&!db.ai&&!external(node(running))&&!testing&&!s.detached&&!quitting){
+      await monitor.probe(Date.now(),()=>invoke('speed_test',{probe:true}))
+      if(generation===attempt&&db.autoHeal&&!busy&&!quitting&&monitor.shouldRetry(Date.now())){
+        monitor.retries++;monitor.stall=null
+        await connect(running,true,true)
+      }
+    }
   }catch(e){
     if(generation!==attempt)return
     if(String(e).includes('10060')){
-      missed++;rates();log('本机状态请求超时 · 10060 · 保留核心并重试');panel();return
+      monitor.gap();health.render();missed++;rates();log('本机状态请求超时 · 10060 · 保留核心并重试');panel();return
     }
     if(e instanceof Error){log('界面更新异常 · '+e.message);return}
     log(e);notify(e)
@@ -921,6 +965,9 @@ $('export').onclick=async()=>{
   try{const path=await invoke('export_diagnostics');notify('已导出诊断文件 · '+path)}
   catch(e){notify('导出失败 · '+e)}
 }
+$('pathSummary').onclick=()=>$('pages').children[3].click()
+$('healthExport').onclick=$('export').onclick
+$('autoHeal').onchange=()=>{db.autoHeal=$('autoHeal').checked;monitor.stall=null;monitor.probeAt=null;save()}
 const refreshRules=setupRules({$,el,button,modal,input,confirmAction,invoke,notify,save,panel,
   store:()=>db,mode:()=>modeFor(node(running)||node(selected)),locked:()=>!ready||busy,active:()=>sessionPolicy,
   enable:()=>setMode('strict')})
@@ -929,10 +976,11 @@ for(const [i,b] of [...$('pages').children].entries())b.onclick=()=>{
     page.hidden=i!==j
     $('pages').children[j].classList.toggle('active',i===j)
   }
-  $('footHint').textContent=['单击选中 · Enter 连接','仅统计本机 · 保留 32 天','本地匹配 · 不发起 DNS 查询',''][i]
+  $('footHint').textContent=['单击选中 · Enter 连接','仅统计本机 · 保留 32 天','本地匹配 · 不发起 DNS 查询','仅本机采样 · 最近一次连接',''][i]
   usage();fit()
   if(i===2)refreshRules()
-  if(i===3)highlightSection()
+  if(i===3)health.render()
+  if(i===4)highlightSection()
 }
 $('aiCheck').onclick=()=>{
   if(!ready||busy||running)return
@@ -983,15 +1031,77 @@ split.onkeydown=e=>{
   }
 }
 window.addEventListener('resize',fit)
+let pendingUpdate='',checkingUpdate=false
+async function checkUpdate(online){
+  if(checkingUpdate||quitting||!ready)return
+  checkingUpdate=true
+  const action=$('updateAction'),status=$('updateStatus')
+  action.disabled=true
+  if(online)status.textContent='正在检查，有新版时将自动下载…'
+  try{
+    const info=await invoke('update_info',{online})
+    $('appVersion').textContent='v'+info.current
+    $('aboutVersion').textContent=info.current
+    pendingUpdate=info.pending||''
+    $('updateReady').hidden=!pendingUpdate
+    $('updateReady').title='已验证 v'+pendingUpdate+'，重启后生效'
+    status.classList.toggle('ready',!!pendingUpdate)
+    status.textContent=pendingUpdate?'v'+pendingUpdate+' 已下载并通过签名校验':online?'没有更新的正式版':''
+    action.textContent=pendingUpdate?'重启更新':'检查更新'
+    action.className=pendingUpdate?'primary':'outline'
+  }catch(e){status.textContent=String(e)}
+  finally{checkingUpdate=false;action.disabled=false}
+}
+function restartUpdate(){
+  if(!pendingUpdate||quitting||busy||testing||checkingUpdate||!ready){
+    notify('请等当前操作完成后再试');return
+  }
+  const version=pendingUpdate
+  confirmAction('重启并更新到 v'+version+'？',async()=>{
+    if(busy||testing||quitting||checkingUpdate||version!==pendingUpdate)throw '当前状态已变化，请重新确认'
+    busy=true;attempt++;panel()
+    try{
+      await finalSample()
+      await saveQueue
+      // A failed vault write must cancel the restart, even if an earlier save was retried.
+      await invoke('save_profiles',{profiles:structuredClone(db)})
+      await invoke('restart_update',{version})
+      return false
+    }catch(e){
+      busy=false;panel()
+      // A deleted or invalid cache should return to "Check", not retry the same file.
+      await checkUpdate(false)
+      if(!pendingUpdate){$('modal').close();notify(String(e));return false}
+      throw e
+    }
+  })
+  $('extra').append(el('p',(running?'本次连接将断开，重启后请手动连接。':'')+'节点和设置会保留。安装版可能需要管理员授权。'))
+  $('ok').textContent='重启更新'
+  $('cancel').textContent='稍后'
+  $('modal').addEventListener('close',()=>{$('cancel').textContent='取消'},{once:true})
+}
+function startUpdates(){
+  $('autoUpdate').checked=db.autoUpdate
+  $('autoUpdate').disabled=false
+  const auto=()=>{if(db.autoUpdate&&!pendingUpdate)checkUpdate(true)}
+  $('autoUpdate').onchange=()=>{db.autoUpdate=$('autoUpdate').checked;save();auto()}
+  $('updateAction').onclick=()=>pendingUpdate?restartUpdate():checkUpdate(true)
+  $('updateReady').onclick=restartUpdate
+  checkUpdate(false).then(auto)
+  setInterval(auto,12*60*60*1000)
+}
 async function init(){
   try{
     const saved=await invoke('load_profiles')
     if(saved)db={...db,...saved}
+    if(saved&&saved.preset==null&&(db.rules.length||db.direct.length))db.preset=false
+    $('autoHeal').checked=db.autoHeal
     if(db.ai)db.proxy=false
     $('liveCheck').checked=db.live
     usage=setupUsage({store:()=>db,node,running:()=>running,confirm:confirmAction,save,panel,notify})
     $('direct').value=db.direct.join('\n')
     fit();ready=true
+    startUpdates()
     if(!$('config').hidden)refreshRules()
     log('已加载 '+db.nodes.length+' 个节点')
     draw()

@@ -49,6 +49,7 @@ pub struct Session {
     key: String,
     seen: HashSet<String>,
     policy: Vec<Value>,
+    pub preset: bool,
     http: Option<u16>,
 }
 impl Session {
@@ -83,6 +84,7 @@ impl Session {
             alias: format!("Tuboshu-{}", std::process::id()),
             seen: HashSet::new(),
             policy: vec![],
+            preset: false,
             http: None,
         })
     }
@@ -128,6 +130,8 @@ impl Session {
         } else {
             vec![json!({"port":53,"action":"hijack-dns"})]
         };
+        let preset = self.preset && mode == "strict" && !ai;
+        let mut dns_rules = vec![];
         let mut outbounds = vec![out];
         if ai {
             rules.push(json!({"ip_version":6,"action":"reject"}));
@@ -137,7 +141,14 @@ impl Session {
             );
             rules.push(json!({"protocol":"stun","action":"reject"}));
         } else {
-            if self.http.is_none() {
+            if preset && self.http.is_none() {
+                rules.extend(
+                    crate::preset::groups()
+                        .iter()
+                        .take(2)
+                        .map(|(_, r)| r.clone()),
+                );
+            } else if self.http.is_none() {
                 rules.push(
                     json!({"action":"sniff","sniffer":["tls","http","quic"],"timeout":"300ms"}),
                 );
@@ -146,7 +157,9 @@ impl Session {
                 rules.extend(self.policy.iter().cloned());
             }
             if mode == "strict"
-                && (!direct.is_empty() || self.policy.iter().any(|r| r["outbound"] == "direct"))
+                && (preset
+                    || !direct.is_empty()
+                    || self.policy.iter().any(|r| r["outbound"] == "direct"))
             {
                 let mut exact = vec![];
                 let mut suffix = vec![];
@@ -166,9 +179,32 @@ impl Session {
                 }
             }
         }
+        if preset {
+            rules.extend(
+                crate::preset::groups()
+                    .iter()
+                    .skip(2)
+                    .map(|(_, r)| r.clone()),
+            );
+            // DNS mirrors ordered domain rules. Never resolve unknown names via the direct resolver.
+            resolvers.push(json!({"type":"https","tag":"domestic","server":"223.5.5.5","tls":{"server_name":"dns.alidns.com"},"path":"/dns-query"}));
+            for rule in &rules {
+                let mut dns = json!({"action":"route","server":if rule["outbound"]=="direct"{"domestic"}else{"remote"}});
+                let mut matched = false;
+                for field in ["domain", "domain_suffix", "domain_keyword", "domain_regex"] {
+                    if !rule[field].is_null() {
+                        dns[field] = rule[field].clone();
+                        matched = true;
+                    }
+                }
+                if matched {
+                    dns_rules.push(dns)
+                }
+            }
+        }
         Ok(crate::protocol::finish(json!({
             "log":{"level":"warn","timestamp":false},
-            "dns":{"servers":resolvers,"final":"remote","strategy":if ai{"ipv4_only"}else{"prefer_ipv4"},"reverse_mapping":!ai||inspect},
+            "dns":{"servers":resolvers,"rules":dns_rules,"final":"remote","strategy":if ai||preset{"ipv4_only"}else{"prefer_ipv4"},"reverse_mapping":!ai||inspect},
             "inbounds":[inbound],"outbounds":outbounds,
             "route":{"auto_detect_interface":self.http.is_none(),"find_process":inspect,"default_domain_resolver":"remote","rules":rules,"final":"proxy"},
             "experimental":{"clash_api":{"external_controller":format!("127.0.0.1:{}",self.api),"secret":self.key}}
@@ -290,7 +326,7 @@ impl Session {
                     format!("{host}:{port}"),
                     if let Some(rule) = rule {
                         format!("sing-box · {rule}")
-                    } else if !self.policy.is_empty() {
+                    } else if self.preset || !self.policy.is_empty() {
                         "sing-box · 实际出口".to_string()
                     } else if proxy {
                         "sing-box · 默认出口".to_string()

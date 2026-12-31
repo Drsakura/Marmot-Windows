@@ -4,6 +4,7 @@ mod core;
 mod diagnostic;
 mod lan;
 mod policy;
+mod preset;
 mod profile;
 mod protocol;
 mod routes;
@@ -13,6 +14,7 @@ mod system_proxy;
 mod traffic;
 mod tray;
 mod tun;
+mod update;
 mod windows;
 use serde_json::{json, Value};
 use std::{
@@ -67,6 +69,7 @@ fn sync_title(
             | "握手中"
             | "已连接"
             | "重连中"
+            | "链路中断"
             | "状态未知"
             | "代理已变更"
     ) {
@@ -168,13 +171,14 @@ fn exchange(pipe: &mut Option<(File, bool)>, r: &core::Request) -> Result<Value>
             proxy,
             ai,
             rules,
+            preset,
             ..
         } = r
         {
             policy::compile(rules)?;
             if *ai
                 || singbox::supports(link) && !proxy
-                || mode == "strict" && rules.iter().any(|r| r.enabled)
+                || mode == "strict" && (*preset || rules.iter().any(|r| r.enabled))
             {
                 tun::validate(link, mode, direct, *ai, *proxy)?;
             } else if singbox::supports(link) {
@@ -201,7 +205,7 @@ async fn engine(app: tauri::AppHandle, request: core::Request) -> Result<Value> 
         .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-async fn speed_test(app: tauri::AppHandle) -> Result<f64> {
+async fn speed_test(app: tauri::AppHandle, probe: Option<bool>) -> Result<f64> {
     tauri::async_runtime::spawn_blocking(move || {
         let s = call(&app.state::<Runtime>(), core::Request::Ready)?;
         if s["secure"] != true {
@@ -215,6 +219,28 @@ async fn speed_test(app: tauri::AppHandle) -> Result<f64> {
             cmd.args(["--noproxy", "", "--proxy", addr]);
         } else {
             cmd.args(["--noproxy", "*"]);
+        }
+        if probe == Some(true) {
+            let out = cmd
+                .args([
+                    "-4",
+                    "--max-time",
+                    "6",
+                    "--fail",
+                    "-s",
+                    "-o",
+                    "NUL",
+                    "-w",
+                    "%{size_download}",
+                    "https://speed.cloudflare.com/__down?bytes=1",
+                ])
+                .output()
+                .map_err(|e| e.to_string())?;
+            return Ok(if out.status.success() && out.stdout == b"1" {
+                1.0
+            } else {
+                0.0
+            });
         }
         let output = cmd
             .creation_flags(0x08000000)
@@ -375,6 +401,20 @@ fn cache_recovery_does_not_overwrite_data() {
 }
 fn main() {
     let args: Vec<_> = std::env::args().collect();
+    if args.get(1).is_some_and(|v| v == "--apply-update") {
+        let ok = args
+            .get(2)
+            .is_some_and(|v| update::install(v, false).is_ok());
+        std::process::exit(if ok { 0 } else { 1 });
+    }
+    if args.get(1).is_some_and(|v| v == "--after-update")
+        && !args
+            .get(2)
+            .and_then(|p| p.parse().ok())
+            .is_some_and(update::wait_previous)
+    {
+        startup_error("旧版仍在退出。请稍后从原位置打开 Tuboshu。")
+    }
     if matches!(
         args.get(1).map(String::as_str),
         Some("--helper" | "--proxy-helper")
@@ -398,6 +438,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             sync_title,
+            update::update_info,
+            update::restart_update,
             tray::register_tray,
             tray::sync_tray,
             tray::show_main,
@@ -408,6 +450,7 @@ fn main() {
             diagnostic::export_diagnostics,
             parse_links,
             policy::test_rule,
+            preset::default_rules,
             policy::normalize_rule,
             subscription::fetch_subscription,
             singbox::check_core,

@@ -1,0 +1,41 @@
+默认配置 · 离线规则数据
+
+Wayne / anti-awful-claude-rules
+https://git.iswayne.com/wayne/anti-awful-claude-rules/src/commit/1ea1298070b905e7e57f72d00ee7f07a5c35e15d/singbox/wayne-anti.route.json
+基于 Johnshall/Shadowrocket-ADBlock-Rules-Forever
+https://github.com/Johnshall/Shadowrocket-ADBlock-Rules-Forever
+
+修改说明：按原有顺序展开命名规则集，合并重复条件，适配本地规则浏览、分流测试和 sing-box DNS 路由。
+改编的分流配置沿用 CC BY-SA 4.0。以下为原声明。
+
+This work is licensed under the Creative Commons Attribution-ShareAlike 4.0 International License.
+To view a copy of this license, visit https://creativecommons.org/licenses/by-sa/4.0/
+
+本作品基于 Johnshall/Shadowrocket-ADBlock-Rules-Forever（CC BY-SA 4.0）修改：
+- 保留其 sr_cnip_ad.conf 的「国内外划分 + 广告过滤 + FINAL,proxy」结构；
+- 增加 Claude / Anthropic / Persona(KYC) 相关域名的置顶强制代理规则。
+
+任何再分发或修改，请遵循 CC BY-SA 4.0（署名 + 相同方式共享）。
+
+
+Referenced data snapshots (converted from .srs with sing-box rule-set decompile):
+https://github.com/SagerNet/sing-geosite/tree/c706b293ff887738607a629ad2e6a817d239c7d4
+https://github.com/SagerNet/sing-geoip/tree/c948ee42f8a031c96bda72b172dc97a9906083d5
+geosite-tencent, geosite-anthropic, geosite-anthropic@telemetry,
+geosite-category-ads-all, geoip-cn, geosite-cn, geosite-geolocation-cn.
+See tools/default-policy.cjs for the offline conversion. Upstream repository notice:
+
+Copyright (C) 2022 by nekohasekai <contact-sagernet@sekai.icu>
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program. If not, see <http://www.gnu.org/licenses/>.
